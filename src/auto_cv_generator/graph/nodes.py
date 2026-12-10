@@ -15,10 +15,13 @@ from auto_cv_generator.library import Experience, Library, Project
 from auto_cv_generator.llm import structured
 
 from . import selection
-from .prompts import MATCH_REQUIREMENTS, PARSE_OFFER
+from .checks import check_draft, normalize_draft
+from .prompts import CRITIC, FEEDBACK_BLOCK, MATCH_REQUIREMENTS, PARSE_OFFER, WRITE_CV
 from .schemas import (
     PROFILE_ID,
     SKILLS_ID,
+    Critique,
+    CVDraft,
     MatchingResult,
     OfferAnalysis,
     RequirementCategory,
@@ -170,3 +173,146 @@ def approve_selection(state: CVState, runtime: Runtime[CVContext]) -> dict[str, 
     known = {p.id for p in runtime.context.library.projects}
     picks = [selection.make_pick(state.matches, relevance, pid) for pid in decision if pid in known]
     return {"selected": picks}
+
+
+# ── write_cv / critic ─────────────────────────────────────────────────────────
+
+LANGUAGE_NAMES = {"pl": "Polish", "en": "English"}
+
+
+def _offer_vars(state: CVState) -> dict[str, str]:
+    a = state.analysis
+    assert a
+    return {
+        "role": a.role,
+        "company": f" at {a.company}" if a.company else "",
+        "seniority": a.seniority,
+        "keywords": ", ".join(a.keywords),
+        "language": LANGUAGE_NAMES[a.language],
+    }
+
+
+def _source_ids(state: CVState, lib: Library) -> list[str]:
+    return [p.project_id for p in state.selected] + [e.id for e in lib.experience]
+
+
+def draft_markdown(state: CVState, draft: CVDraft, lib: Library) -> str:
+    from auto_cv_generator.render import build_document, document_markdown
+
+    assert state.analysis
+    ids = [p.project_id for p in state.selected]
+    return document_markdown(build_document(draft, lib, ids, state.analysis.language))
+
+
+def write_cv(state: CVState, runtime: Runtime[CVContext]) -> dict[str, Any]:
+    ctx = runtime.context
+    lib = ctx.library
+    requirements = "\n".join(
+        f"- {m.requirement.name} ({m.requirement.importance}): {m.status}"
+        + (f" via {', '.join(e.entry_id for e in m.evidence)}" if m.evidence else "")
+        for m in state.matches
+    )
+    project_ids = ", ".join(
+        p.project_id + (" [secondary]" if p.for_coverage else "") for p in state.selected
+    )
+    feedback = ""
+    if state.draft and state.critique:
+        issues = [*state.critique.issues]
+        issues += [
+            f"Unsupported claim, remove or fix: {c}" for c in state.critique.unsupported_claims
+        ]
+        feedback = FEEDBACK_BLOCK.format(
+            previous=draft_markdown(state, state.draft, lib),
+            issues="\n".join(f"- {i}" for i in issues),
+        )
+
+    chain = WRITE_CV | structured(ctx.llms, CVDraft)
+    draft = chain.invoke(
+        {
+            **_offer_vars(state),
+            "requirements": requirements,
+            "project_ids": project_ids,
+            "experience_ids": ", ".join(e.id for e in lib.experience) or "none",
+            "entries": format_entries(lib, _source_ids(state, lib)),
+            "feedback": feedback,
+        }
+    )
+    if not isinstance(draft, CVDraft):
+        draft = CVDraft.model_validate(draft)
+    draft = normalize_draft(draft, [p.project_id for p in state.selected], lib)
+    return {"draft": draft, "iteration": state.iteration + 1}
+
+
+def _rank(critique: Critique, approved: bool) -> tuple[bool, bool, int]:
+    return (approved, not critique.unsupported_claims, critique.score)
+
+
+def critic(state: CVState, runtime: Runtime[CVContext]) -> dict[str, Any]:
+    ctx = runtime.context
+    lib = ctx.library
+    assert state.draft and state.analysis
+    project_ids = [p.project_id for p in state.selected]
+
+    from auto_cv_generator.render import build_document, page_count
+
+    blocking, advisory = check_draft(state.draft, state.analysis, lib, project_ids)
+    limit = ctx.page_limit(state.analysis.seniority)
+    pages = page_count(build_document(state.draft, lib, project_ids, state.analysis.language))
+    if pages > limit:
+        blocking.append(
+            f"Length: the CV takes {pages} pages, the limit for this seniority is {limit}. "
+            "Shorten: fewer/shorter bullets (secondary projects first), tighter summary."
+        )
+
+    chain = CRITIC | structured(ctx.critic_llms or ctx.llms, Critique)
+    try:
+        critique = chain.invoke(
+            {
+                **_offer_vars(state),
+                "requirements": "; ".join(
+                    f"{r.name} ({r.importance})" for r in state.analysis.requirements
+                ),
+                "cv": draft_markdown(state, state.draft, lib),
+                "entries": format_entries(lib, _source_ids(state, lib)),
+                "checks": "\n".join(f"- {i}" for i in blocking + advisory) or "- none",
+            }
+        )
+    except Exception as exc:  # every critic model failed (e.g. daily quota): don't fake a review
+        critique = Critique(score=1, issues=[*blocking, f"Review skipped: {str(exc)[:200]}"])
+        return {
+            "critique": critique,
+            "approved": False,
+            "review_failed": True,
+            "best_draft": state.draft,
+            "best_critique": critique,
+        }
+    if not isinstance(critique, Critique):
+        critique = Critique.model_validate(critique)
+
+    critique = critique.model_copy(update={"issues": [*blocking, *critique.issues, *advisory]})
+    approved = critique.score >= ctx.min_score and not critique.unsupported_claims and not blocking
+
+    update: dict[str, Any] = {"critique": critique, "approved": approved}
+    best = state.best_critique
+    best_approved = False  # an approved draft ends the loop, so earlier bests weren't approved
+    if best is None or _rank(critique, approved) > _rank(best, best_approved):
+        update |= {"best_draft": state.draft, "best_critique": critique}
+    return update
+
+
+def review_route(state: CVState, runtime: Runtime[CVContext]) -> str:
+    """After critic: render when approved or out of attempts, else rewrite."""
+    if state.approved or state.review_failed or state.iteration >= runtime.context.max_iterations:
+        return "render"
+    return "write_cv"
+
+
+# ── render ────────────────────────────────────────────────────────────────────
+
+
+def render(state: CVState, runtime: Runtime[CVContext]) -> dict[str, Any]:
+    from auto_cv_generator.render import write_outputs
+
+    ctx = runtime.context
+    out = write_outputs(state, ctx.library, ctx.output_root, ctx.today)
+    return {"output_dir": out}

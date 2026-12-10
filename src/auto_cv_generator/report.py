@@ -129,3 +129,59 @@ def requirements_report(state: CVState, lib: Library) -> RenderableType:
         parts += [Text("Gaps & tips", style="bold underline"), tips, Text()]
     parts.append(fit)
     return Group(*parts)
+
+
+_MD_ICON = {MatchStatus.STRONG: "✅", MatchStatus.PARTIAL: "🟡", MatchStatus.MISSING: "❌"}
+
+
+def report_markdown(state: CVState, lib: Library) -> str:
+    """Gap report saved next to the CV."""
+    a = state.analysis
+    assert a
+    shown = state.shown_ids(lib)
+    company = f" @ {a.company}" if a.company else ""
+    out = [
+        f"# {a.role}{company}",
+        "",
+        f"CV fit **{state.cv_fit(lib):.0%}** · whole library {state.library_fit:.0%} "
+        f"· seniority {a.seniority} · language {a.language}",
+        "",
+        "## Projects on the CV",
+        "",
+    ]
+    for p in state.selected:
+        extra = " *(added to close gaps)*" if p.for_coverage else ""
+        out.append(f"- **{_title(lib, p.project_id)}**: {', '.join(p.covers) or '—'}{extra}")
+
+    out += ["", "## Requirements", "", "| | Requirement | | Evidence on CV |", "|---|---|---|---|"]
+    ordered = sorted(state.matches, key=lambda m: m.requirement.importance != "must_have")
+    for m in ordered:
+        imp = "must" if m.requirement.importance == "must_have" else "nice"
+        ev = "; ".join(
+            f"{_short_title(lib, e.entry_id)} ({e.strength}: {e.why})"
+            for e in m.evidence
+            if e.entry_id in shown
+        )
+        status = m.status_within(shown)
+        out.append(f"| {_MD_ICON[status]} | {m.requirement.name} | {imp} | {ev or '—'} |")
+
+    gaps = [m for m in ordered if m.status_within(shown) is not MatchStatus.STRONG]
+    if gaps:
+        out += ["", "## Gaps & tips", ""]
+        for m in gaps:
+            tip = (
+                "Proven in your library, but that project isn't on this CV."
+                if m.status is MatchStatus.STRONG
+                else m.note or ""
+            )
+            out.append(f"- {_MD_ICON[m.status_within(shown)]} **{m.requirement.name}**: {tip}")
+
+    if state.best_critique:
+        c = state.best_critique
+        out += ["", f"## Critic review ({c.score}/10 after {state.iteration} draft(s))", ""]
+        out += [f"- {i}" for i in c.issues] or ["- No remaining issues."]
+        if c.unsupported_claims:
+            out += ["", "**Unsupported claims (verify before sending!):**"]
+            out += [f"- {claim}" for claim in c.unsupported_claims]
+    out += ["", f"ATS keywords: {', '.join(a.keywords)}", ""]
+    return "\n".join(out)

@@ -55,7 +55,11 @@ class CVState(BaseModel):
     # write_cv / critic loop
     draft: CVDraft | None = None
     critique: Critique | None = None
-    iteration: int = 0
+    iteration: int = 0  # number of drafts written
+    approved: bool = False  # latest draft passed review
+    review_failed: bool = False  # no critic model was available: render without review
+    best_draft: CVDraft | None = None  # best draft so far (rendered if the loop runs out)
+    best_critique: Critique | None = None
     # render
     output_dir: Path | None = None
 
@@ -89,9 +93,17 @@ class CVContext:
     library: Library
     llms: tuple[BaseChatModel, ...]  # primary model + fallbacks
     index: LibraryIndex
+    critic_llms: tuple[BaseChatModel, ...] = ()  # empty = use `llms`
     target_projects: int = 4  # filled by relevance even if coverage is complete
     max_projects: int = 6  # hard cap when adding projects to close gaps
     max_candidates: int = 10  # projects passed to the matching LLM
     today: date = field(default_factory=date.today)
-    max_iterations: int = 3
-    min_score: int = 8
+    max_iterations: int = 3  # max drafts in the write/critic loop
+    min_score: int = 8  # critic score needed to approve a draft
+    output_root: Path = Path("output")
+    max_pages: dict[str, int] = field(
+        default_factory=lambda: {"senior": 2, "lead": 2}  # everyone else: 1
+    )
+
+    def page_limit(self, seniority: str) -> int:
+        return self.max_pages.get(seniority, 1)

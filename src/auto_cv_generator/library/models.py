@@ -55,6 +55,9 @@ class Profile(BaseModel):
     education: list[Education] = []
     certificates: list[str] = []
     interests: list[str] = []
+    # Data-processing consent at the bottom of the CV. None = standard clause for Polish CVs,
+    # none for English; "" = never add one.
+    consent: str | None = None
 
 
 class SkillLevel(StrEnum):

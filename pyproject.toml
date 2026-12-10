@@ -21,6 +21,7 @@ dependencies = [
     "sentence-transformers>=6.2.0",
     "torch>=2.15.0",
     "typer>=0.28.0",
+    "typst>=0.15.2",
 ]
 
 [project.scripts]

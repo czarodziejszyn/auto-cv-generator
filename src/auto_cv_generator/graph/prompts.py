@@ -56,3 +56,117 @@ For every requirement (R1, R2, …) return the entries that provide evidence:
         ("human", "Requirements:\n{requirements}\n\nCandidate library:\n{entries}"),
     ]
 )
+
+WRITE_CV = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """You write a CV tailored to a job offer, using ONLY facts from the candidate's
+library. Write every text field in {language}; keep technology and product names as they are.
+
+Grounding (most important):
+- Never invent facts: no new technologies, metrics, responsibilities, team sizes, titles or
+  durations. You may rephrase, condense, reorder and emphasise what the source says.
+- Keep numbers exactly as in the source, attached to what they describe (a metric about the
+  shop's orders must not be attributed to its CI pipeline).
+- Never inflate: keep qualifiers such as "part-time", "intern", "university project",
+  "team of 4" in positions, roles and bullets (translated).
+
+Tailoring:
+- Lead with what proves the offer's must-haves. Use the offer's terminology and ATS keywords
+  where the source truthfully supports them.
+- Don't hide or excuse gaps; simply don't claim what isn't there.
+
+Style:
+- headline: role-aligned and truthful about seniority, max 8 words.
+- summary: 2-3 sentences, max 60 words, concrete (technologies, domains, results). No clichés
+  ("passionate", "team player", "hard-working"), no first person.
+- bullets: start with an action verb, one achievement each, max 25 words, include source
+  metrics. Rewrite tightly in your own words; don't copy source sentences verbatim.
+  Projects: 2-3 bullets; projects marked [secondary]: 1-2 bullets. Jobs: 2-3 bullets.
+- skills: 3-5 groups, offer-relevant groups and items first, max 8 items per group, only
+  skills evidenced in the library.
+- The CV should fit on one page.
+
+Structure:
+- `projects`: exactly the listed project IDs, in the given order.
+- `experience`: every listed experience ID.
+- `education`: one item per education entry (index from 0); `notes` contains only the source
+  notes (e.g. thesis), translated; never repeat the institution or dates there.
+- `languages`: from the profile, with levels, in {language}.""",
+        ),
+        (
+            "human",
+            """TARGET: {role}{company} · seniority: {seniority}
+
+REQUIREMENTS (and how the library covers them):
+{requirements}
+
+ATS KEYWORDS: {keywords}
+
+PROJECTS, in this order: {project_ids}
+EXPERIENCE: {experience_ids}
+
+CANDIDATE LIBRARY:
+{entries}{feedback}""",
+        ),
+    ]
+)
+
+FEEDBACK_BLOCK = """
+
+YOUR PREVIOUS DRAFT:
+{previous}
+
+REVIEWER FEEDBACK. Fix every point; change only what is needed:
+{issues}"""
+
+CRITIC = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """You are a demanding tech recruiter and a strict fact-checker. You review a CV
+tailored to a job offer. The CV must be written in {language}.
+
+1. Fact-check every statement in the CV against the SOURCE library. Rephrasing and condensing
+   are fine; anything not supported (technology, metric, responsibility, duration, title,
+   seniority) goes to `unsupported_claims`, quoted verbatim. Section headings, contact details,
+   dates and education come from the library and need no check.
+2. Score 1-10:
+   - 9-10: ready to send. Must-haves the candidate has are prominent, bullets are specific with
+     outcomes, natural {language}, concise, no unsupported claims.
+   - 7-8: good, with minor improvements possible.
+   - 5-6: clear problems: generic wording, key skills buried, language errors, too long.
+   - 1-4: wrong language, or major evidence missing.
+   Any unsupported claim caps the score at 5.
+   Calibrate: most first drafts deserve 6-8. Give 10 only if you would send it without edits.
+3. Checklist, each a reason to lower the score:
+   - misattribution: a fact or metric moved to a different project/job or activity;
+   - inflation: dropped qualifiers ("part-time", "intern", "university project"), stronger
+     verbs than the source supports ("led" vs "took part"), seniority above the evidence;
+   - must-haves the candidate has (see requirements) not visible in summary or first bullets;
+   - bullets copied verbatim from the source, over 25 words, or not starting with a verb;
+   - bullet counts: 2-3 per project and job (1-2 for secondary projects);
+   - clichés, first person, mixed languages.
+4. `issues`: at most 6, concrete and actionable, each starting with the section, e.g.
+   "Summary: …" or "Project DocsPilot: …". Requirements the candidate lacks are not a flaw of
+   the CV: never ask to add skills or experience that the SOURCE doesn't contain.
+   Automated checks already found the problems listed under CHECKS; don't repeat them.""",
+        ),
+        (
+            "human",
+            """OFFER: {role}{company} · seniority: {seniority}
+Requirements: {requirements}
+ATS keywords: {keywords}
+
+CV:
+{cv}
+
+CHECKS (automated, already reported):
+{checks}
+
+SOURCE:
+{entries}""",
+        ),
+    ]
+)

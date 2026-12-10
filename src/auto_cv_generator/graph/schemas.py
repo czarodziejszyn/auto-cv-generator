@@ -115,27 +115,44 @@ class ProjectPick(BaseModel):
 
 
 class SkillGroup(BaseModel):
-    category: str = Field(description="e.g. 'Languages', 'AI / LLM', 'DevOps'.")
+    category: str = Field(description="Group name in the CV language, e.g. 'AI / LLM', 'DevOps'.")
     items: list[str]
 
 
 class CVProject(BaseModel):
     project_id: str
+    title: str = Field(description="Project title in the CV language; keep product names as-is.")
+    role: str | None = Field(default=None, description="The source role, translated; else null.")
     tech: list[str] = Field(description="Subset of the project's tech, most relevant first.")
-    bullets: list[str] = Field(description="2-4 achievement-oriented bullets, facts from source.")
+    bullets: list[str]
 
 
 class CVExperience(BaseModel):
     experience_id: str
+    position: str = Field(description="Job title in the CV language (English titles are common).")
+    location: str | None = Field(default=None, description="Source location, translated.")
     bullets: list[str]
+
+
+class CVEducation(BaseModel):
+    index: int = Field(description="Position of the education entry in the source, from 0.")
+    degree: str = Field(
+        description="Degree and field in the CV language, e.g. 'BSc, Computer Science'."
+    )
+    notes: list[str] = Field(default=[], description="Source notes, translated and condensed.")
 
 
 class CVDraft(BaseModel):
     headline: str = Field(description="Professional headline aligned with the offer's role.")
     summary: str = Field(description="2-3 sentence profile summary.")
     skills: list[SkillGroup]
+    experience: list[CVExperience]
     projects: list[CVProject]
-    experience: list[CVExperience] = []
+    education: list[CVEducation] = []
+    languages: list[str] = Field(
+        default=[],
+        description="Spoken languages with levels in the CV language, e.g. 'polski (ojczysty)'.",
+    )
 
 
 class Critique(BaseModel):

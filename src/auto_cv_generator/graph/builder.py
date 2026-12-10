@@ -11,12 +11,14 @@ from pydantic import BaseModel
 from . import nodes, schemas, state
 from .state import CVContext, CVState
 
-STEPS = [
+LINEAR_STEPS = [
     ("parse_offer", nodes.parse_offer),
     ("retrieve", nodes.retrieve),
     ("match_requirements", nodes.match_requirements),
     ("select_projects", nodes.select_projects),
     ("approve_selection", nodes.approve_selection),
+    ("write_cv", nodes.write_cv),
+    ("critic", nodes.critic),
 ]
 
 
@@ -36,13 +38,16 @@ def make_checkpointer() -> InMemorySaver:
 
 
 def build_graph(checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
-    """parse_offer → retrieve → match_requirements → select_projects → approve_selection"""
+    """parse_offer → retrieve → match_requirements → select_projects → approve_selection
+    → write_cv → critic ⟲ (back to write_cv until approved or out of attempts) → render"""
     graph = StateGraph(CVState, context_schema=CVContext)
     previous = START
-    for name, fn in STEPS:
+    for name, fn in LINEAR_STEPS:
         graph.add_node(name, fn)
         graph.add_edge(previous, name)
         previous = name
-    graph.add_edge(previous, END)
+    graph.add_node("render", nodes.render)
+    graph.add_conditional_edges("critic", nodes.review_route, ["write_cv", "render"])
+    graph.add_edge("render", END)
     # A checkpointer is required for interrupt() (human approval) to pause and resume.
     return graph.compile(checkpointer=checkpointer)

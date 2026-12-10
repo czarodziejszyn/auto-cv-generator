@@ -5,9 +5,8 @@ A terminal app that tailors your CV to a job offer. Paste an offer, and an agent
 (**RAG** over a vector store), writes a CV, refines it in an **LLM critic loop**, and reports
 which requirements you don't meet yet.
 
-> **Status:** work in progress. Offer analysis, retrieval, requirement matching, project selection
-> with human approval and the gap report work end to end. CV writing and PDF rendering are next
-> (see [Roadmap](#roadmap)).
+> **Status:** the full pipeline works end to end, from pasted offer to PDF and gap report. Next up:
+> run history and polishing (see [Roadmap](#roadmap)).
 
 ## How it works
 
@@ -17,10 +16,10 @@ flowchart LR
     B --> C[match_requirements<br/>LLM]
     C --> D[select_projects<br/>set cover]
     D --> E{{approve_selection<br/>human-in-the-loop}}
-    E --> F[write_cv]
-    F --> G[critic]
-    G -- score < threshold --> F
-    G -- approved --> H[render PDF<br/>+ gap report]
+    E --> F[write_cv<br/>LLM]
+    F --> G[critic<br/>LLM + rule checks]
+    G -- issues --> F
+    G -- approved / out of attempts --> H[render<br/>Typst PDF + reports]
 ```
 
 - **Single source of truth:** everything in the CV comes from your library. The LLM selects,
@@ -95,13 +94,38 @@ The LLM is used for judgement and a deterministic algorithm for optimisation.
    accept or reorder the projects. The report then shows the evidence that is actually on the
    CV, and flags requirements whose proof sits in a project you left out.
 
+## Writing, review and rendering
+
+- **`write_cv`:** the LLM writes only the tailored text: headline, summary, skill groups and
+  bullets, plus translated display fields (job titles, project names, language levels). Dates,
+  links, contact details and companies are filled in from the library at render time, so the
+  model can't get them wrong.
+- **`critic`:** a strict recruiter and fact-checker prompt scores the draft from 1 to 10 and
+  lists unsupported claims (with a checklist for misattribution and inflated experience). Code
+  checks what can be verified exactly: all approved projects and jobs present, bullet length,
+  **page count** (1 page up to mid level, 2 for senior and lead) and ATS keywords that your
+  library supports but the CV omits. A draft is approved at score ≥ 8 with no unsupported
+  claims and no blocking check. Otherwise the feedback goes back to the writer, for at most 3
+  drafts, and the best one is kept. "Lite" models are excluded from the critic, because they
+  approve everything.
+- **`render`:** [Typst](https://typst.app) (a pip package, no LaTeX needed) builds the PDF
+  from JSON data, so CV text can never be interpreted as markup. It bundles IBM Plex Sans (OFL),
+  so the PDF looks the same on every machine. Polish CVs get the standard GDPR consent clause in
+  the footer; override it with `consent:` in `profile.yaml`, or set it to `""` to drop it.
+
+Each run creates `output/<date>_<company>/` containing `cv.pdf`, `cv.md` (for pasting into
+job portals), `report.md` (fit, gaps, tips, critic review), `offer.txt` and `run.json` (the full
+graph state).
+
 ## LLM
 
 Any LangChain chat model works through `init_chat_model`. In `.env`, set
 `CV_MODEL="<provider>:<model>,<fallback>,…"`. The default is a chain of Gemini Flash models on the
 free tier (key from [Google AI Studio](https://aistudio.google.com/apikey)). When a model is
 overloaded or rate-limited, the call falls back to the next model, and a client-side rate limiter
-(`CV_RPM`) keeps runs within free-tier quotas. For Gemini, the thinking level defaults to `low`
+(`CV_RPM`) keeps runs within free-tier quotas. The free tier allows about 20 requests per day per
+model, and a run needs 4–8, so expect a few runs per day. Enabling billing on the key's project
+removes that limit. The critic can use its own chain (`CV_CRITIC_MODEL`). For Gemini, the thinking level defaults to `low`
 (`CV_THINKING`): on the matching step it's about 4× faster with the same results.
 
 ## Retrieval
@@ -132,5 +156,6 @@ uv run ruff check . && uv run ruff format .
 - [x] `cv ingest` / `cv search`: hybrid retrieval over the library
 - [x] Offer parsing and requirement extraction (`cv analyze`)
 - [x] Requirement matching, coverage-driven project selection, human-in-the-loop approval, gap report
-- [ ] CV writer and critic loop
-- [ ] PDF rendering, gap report and run history
+- [x] CV writer and critic loop with rule checks (page count, structure, ATS keywords)
+- [x] Typst PDF rendering, Markdown CV and gap report
+- [ ] Run history (`cv list`, re-render an earlier run)

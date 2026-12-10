@@ -137,12 +137,29 @@ def _read_offer(file: Path | None) -> str:
     return text
 
 
-def _llm():
+def _llm(role: str = "default"):
     try:
-        return get_chat_models()
+        return get_chat_models(role)
     except LLMConfigError as exc:
         console.print(f"[bold red]✘ LLM not configured:[/] {exc}")
         raise typer.Exit(1) from exc
+
+
+def _model_failure(exc: Exception) -> typer.Exit:
+    """Readable message when every model in the chain failed."""
+    msg = str(exc)
+    if "RESOURCE_EXHAUSTED" in msg or "429" in msg:
+        hint = (
+            "Daily free-tier quota is used up for the models in CV_MODEL (20 requests/day per "
+            "model). Wait for the reset, add other models to CV_MODEL, or enable billing on the "
+            "API key's Google Cloud project."
+        )
+    elif "UNAVAILABLE" in msg or "503" in msg or "DEADLINE" in msg:
+        hint = "The models are overloaded right now. Try again in a few minutes."
+    else:
+        hint = msg[:300]
+    console.print(f"\n[bold red]✘ All models failed.[/] {hint}")
+    return typer.Exit(1)
 
 
 @app.command()
@@ -153,7 +170,10 @@ def analyze(file: OfferFileOpt = None) -> None:
     text = _read_offer(file)
     llms = _llm()
     with console.status(f"Analyzing offer with {model_specs()[0]}…"):
-        analysis = analyze_offer(llms, text)
+        try:
+            analysis = analyze_offer(llms, text)
+        except Exception as exc:
+            raise _model_failure(exc) from exc
 
     company = f" @ {analysis.company}" if analysis.company else ""
     console.print(
@@ -176,6 +196,9 @@ _STEP_MESSAGES = {
     "retrieve": "Searching your library…",
     "match_requirements": "Matching requirements against your experience…",
     "select_projects": "Selecting projects…",
+    "write_cv": "Writing the CV…",
+    "critic": "Reviewing the draft (recruiter + fact-check)…",
+    "render": "Rendering PDF…",
 }
 
 
@@ -204,6 +227,21 @@ def _step_summary(node: str, update: dict) -> str | None:
         extra = sum(p.for_coverage for p in picks)
         more = f" (+{extra} added to close gaps)" if extra else ""
         return f"Selected {len(picks)} projects{more}"
+    if node == "write_cv":
+        return f"Draft {update['iteration']} written"
+    if node == "critic":
+        c = update["critique"]
+        if update.get("review_failed"):
+            return "[yellow]Critic unavailable — review skipped[/] (see report.md)"
+        if update["approved"]:
+            return f"Critic: [bold]{c.score}/10[/] — approved"
+        claims = (
+            f", {len(c.unsupported_claims)} unsupported claim(s)" if c.unsupported_claims else ""
+        )
+        top = "".join(f"\n    [dim]· {i}[/]" for i in c.issues[:3])
+        return f"Critic: [bold]{c.score}/10[/] — {len(c.issues)} issue(s){claims}{top}"
+    if node == "render":
+        return f"Rendered → {update['output_dir']}"
     return None
 
 
@@ -246,7 +284,7 @@ def generate(
         bool, typer.Option("--yes", "-y", help="Accept the project selection without asking.")
     ] = False,
 ) -> None:
-    """Tailor a CV to a job offer (currently: analysis, selection and gap report)."""
+    """Tailor a CV to a job offer: analysis, project selection, writing, review and PDF."""
     import uuid
 
     from langgraph.types import Command
@@ -268,24 +306,30 @@ def generate(
 
     graph = build_graph(checkpointer=make_checkpointer())
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    context = CVContext(library=lib, llms=tuple(llms), index=index)
+    context = CVContext(
+        library=lib, llms=tuple(llms), critic_llms=tuple(_llm("critic")), index=index
+    )
     console.print(f"[dim]Model: {model_specs()[0]} (+{len(llms) - 1} fallbacks)[/]")
 
     graph_input: object = {"offer_text": text}
     while True:
         with console.status(_STEP_MESSAGES["parse_offer"]) as status:
             started = time.perf_counter()
-            for chunk in graph.stream(graph_input, config, context=context, stream_mode="updates"):
-                for node, update in chunk.items():
-                    if node == "__interrupt__" or not update:
-                        continue
-                    took = time.perf_counter() - started
-                    if summary := _step_summary(node, update):
-                        console.print(f"[green]✔[/] {summary} [dim]{took:.1f}s[/]")
-                    started = time.perf_counter()
-                    nxt = graph.get_state(config).next
-                    if nxt and nxt[0] in _STEP_MESSAGES:
-                        status.update(_STEP_MESSAGES[nxt[0]])
+            stream = graph.stream(graph_input, config, context=context, stream_mode="updates")
+            try:
+                for chunk in stream:
+                    for node, update in chunk.items():
+                        if node == "__interrupt__" or not update:
+                            continue
+                        took = time.perf_counter() - started
+                        if summary := _step_summary(node, update):
+                            console.print(f"[green]✔[/] {summary} [dim]{took:.1f}s[/]")
+                        started = time.perf_counter()
+                        nxt = graph.get_state(config).next
+                        if nxt and nxt[0] in _STEP_MESSAGES:
+                            status.update(_STEP_MESSAGES[nxt[0]])
+            except Exception as exc:
+                raise _model_failure(exc) from exc
 
         snapshot = graph.get_state(config)
         if not snapshot.next:
@@ -300,6 +344,29 @@ def generate(
     console.print(header(final))
     console.print()
     console.print(requirements_report(final, lib))
+
+    best = final.best_critique
+    console.print()
+    if final.review_failed:
+        console.print(
+            "[yellow]![/] The CV was [bold]not reviewed[/]: every critic model failed "
+            "(free-tier daily quota?). Read it carefully before sending."
+        )
+    elif best and not final.approved:
+        console.print(
+            f"[yellow]![/] No draft reached {context.min_score}/10 in {final.iteration} attempts; "
+            f"saved the best one ({best.score}/10). Remaining issues are in report.md."
+        )
+    if best and best.unsupported_claims:
+        console.print("[bold red]! Verify these claims before sending:[/]")
+        for claim in best.unsupported_claims:
+            console.print(f"  [red]•[/] {claim}")
+    if final.output_dir:
+        out = final.output_dir
+        console.print(
+            f"[bold green]✔ CV ready:[/] {out / 'cv.pdf'}\n"
+            f"  [dim]also: cv.md (for job portals) · report.md (gaps & review) · offer.txt[/]"
+        )
 
 
 def main() -> None:

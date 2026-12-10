@@ -3,6 +3,8 @@
 Configure with environment variables (a `.env` file in the working directory is loaded):
     CV_MODEL   comma-separated "<provider>:<model>" list; later models are fallbacks used when
                the earlier ones fail (overloaded, rate-limited). Default: Gemini Flash chain.
+    CV_CRITIC_MODEL  chain for the critic. Default: CV_MODEL's chain minus "lite" models, which
+               approve everything and would make the review loop meaningless.
     CV_RPM     client-side request limit per minute per model, default 8 (free-tier friendly)
     CV_THINKING  Gemini thinking level: minimal / low / medium / high, default low
                (structured extraction doesn't benefit much from more, and it's ~4x faster)
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
+from typing import Literal
 
 from dotenv import find_dotenv, load_dotenv
 from langchain.chat_models import init_chat_model
@@ -22,10 +25,11 @@ from langchain_core.runnables import Runnable
 from pydantic import BaseModel
 
 # Most reliable first: the newest Flash on the free tier often answers 503 or hangs until a
-# 504 deadline, so it is only a fallback. Free-tier quotas are per model, so fallbacks also
-# help with rate limits.
-DEFAULT_MODELS = (
-    "google_genai:gemini-3.6-flash,google_genai:gemini-3.8-flash,google_genai:gemini-3.5-flash-lite"
+# 504 deadline, so it comes late. Free-tier quotas are per model (20 requests/day), so a longer
+# chain also means more runs per day.
+DEFAULT_MODELS = ",".join(
+    f"google_genai:{m}"
+    for m in ("gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")
 )
 REQUEST_TIMEOUT_S = 60
 
@@ -41,10 +45,21 @@ class LLMConfigError(Exception):
     pass
 
 
-def model_specs() -> list[str]:
-    load_dotenv(find_dotenv(usecwd=True))
-    raw = os.environ.get("CV_MODEL") or DEFAULT_MODELS
+Role = Literal["default", "critic"]
+
+
+def _split(raw: str) -> list[str]:
     return [s.strip() for s in raw.split(",") if s.strip()]
+
+
+def model_specs(role: Role = "default") -> list[str]:
+    load_dotenv(find_dotenv(usecwd=True))
+    default = _split(os.environ.get("CV_MODEL") or DEFAULT_MODELS)
+    if role == "critic":
+        if raw := os.environ.get("CV_CRITIC_MODEL"):
+            return _split(raw)
+        return [s for s in default if "lite" not in s] or default
+    return default
 
 
 def _init(spec: str) -> BaseChatModel:
@@ -61,11 +76,12 @@ def _init(spec: str) -> BaseChatModel:
     rpm = float(os.environ.get("CV_RPM", "8"))
     limiter = InMemoryRateLimiter(requests_per_second=rpm / 60, check_every_n_seconds=0.1)
     try:
-        # Few retries: on overload it's faster to move to the fallback model.
+        # No retries: overload and daily-quota errors don't recover in seconds, retries only
+        # burn quota. The fallback chain handles failures.
         return init_chat_model(
             spec,
             rate_limiter=limiter,
-            max_retries=1,
+            max_retries=0,
             timeout=REQUEST_TIMEOUT_S,
             **extra,
         )
@@ -77,10 +93,10 @@ def _init(spec: str) -> BaseChatModel:
         raise LLMConfigError(f"Invalid model '{spec}': {exc}") from exc
 
 
-def get_chat_models() -> list[BaseChatModel]:
+def get_chat_models(role: Role = "default") -> list[BaseChatModel]:
     """Primary model first, then fallbacks. Sampling uses provider defaults (newer Gemini
     models ignore temperature anyway)."""
-    return [_init(spec) for spec in model_specs()]
+    return [_init(spec) for spec in model_specs(role)]
 
 
 def structured[T: BaseModel](models: Sequence[BaseChatModel], schema: type[T]) -> Runnable:
