@@ -26,3 +26,30 @@ language and wording but in base (dictionary) form, e.g. "mikroserwisy", not "mi
         ("human", "Job offer:\n\n{offer}"),
     ]
 )
+
+MATCH_REQUIREMENTS = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """You assess how well a candidate's documented experience covers a job offer's
+requirements. Be strict and evidence-based: use only the library entries provided. A missing
+requirement is useful information for the candidate, so never stretch the evidence.
+
+For every requirement (R1, R2, …) return the entries that provide evidence:
+- strong: the entry shows hands-on use of the requirement itself or a direct equivalent
+  (pgvector for "vector databases", FastAPI for "REST APIs", either option of "Django or FastAPI").
+- partial: weaker evidence, such as a similar technology (GitHub Actions for "Jenkins"), minor or
+  indirect use, or a skill only listed in [skills] with no entry showing it.
+- If there is no evidence, return an empty list.
+- Experience requirements (years, commercial work): compute from the dates (today is {today}).
+  Only [experience] entries are commercial; projects can count as partial at most.
+- Spoken languages, education and certificates come from [profile].
+- Cite at most 3 entries per requirement, strongest first, using the IDs in square brackets.
+- `why`: a short phrase grounded in the entry's text.
+- `note` for partial or missing requirements: one concrete, honest tip, e.g. a small project
+  that would prove the skill or how to present related experience. Null for strong matches.
+- Write `why` and `note` in English. Return an assessment for every requirement ID.""",
+        ),
+        ("human", "Requirements:\n{requirements}\n\nCandidate library:\n{entries}"),
+    ]
+)

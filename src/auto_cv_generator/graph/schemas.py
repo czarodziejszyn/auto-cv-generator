@@ -49,30 +49,64 @@ class OfferAnalysis(BaseModel):
 
 
 class MatchStatus(StrEnum):
-    STRONG = "strong"  # clear evidence in the library
+    STRONG = "strong"  # clear, hands-on evidence
     PARTIAL = "partial"  # related or weak evidence
     MISSING = "missing"  # no evidence
 
 
+# Pseudo-entry IDs for evidence outside projects/experience.
+SKILLS_ID = "skills"
+PROFILE_ID = "profile"
+
+
+class Evidence(BaseModel):
+    entry_id: str = Field(description=f"ID of a library entry, or '{SKILLS_ID}' / '{PROFILE_ID}'.")
+    strength: Literal["strong", "partial"]
+    why: str = Field(description="Short phrase grounded in the entry text.")
+
+
+class RequirementAssessment(BaseModel):
+    """LLM output for one requirement; merged with the Requirement by its ID."""
+
+    requirement_id: str = Field(description="The requirement's ID, e.g. 'R3'.")
+    evidence: list[Evidence] = Field(description="Up to 3 entries, strongest first; [] if none.")
+    note: str | None = Field(
+        default=None, description="For partial/missing: one concrete, honest tip. Else null."
+    )
+
+
+class MatchingResult(BaseModel):
+    assessments: list[RequirementAssessment]
+
+
 class RequirementMatch(BaseModel):
     requirement: Requirement
-    status: MatchStatus
-    evidence: list[str] = Field(
-        default=[], description="IDs of library projects/experience/skills supporting it."
-    )
-    note: str | None = Field(
-        default=None, description="For gaps: a concrete tip how to close or reframe it."
-    )
+    evidence: list[Evidence] = []
+    note: str | None = None
+
+    @property
+    def status(self) -> MatchStatus:
+        return status_from(self.evidence)
+
+    def status_within(self, shown: set[str]) -> MatchStatus:
+        """Status counting only evidence from entries that appear on the CV."""
+        return status_from([e for e in self.evidence if e.entry_id in shown])
+
+
+def status_from(evidence: list[Evidence]) -> MatchStatus:
+    strengths = {e.strength for e in evidence}
+    if "strong" in strengths:
+        return MatchStatus.STRONG
+    return MatchStatus.PARTIAL if strengths else MatchStatus.MISSING
 
 
 class ProjectPick(BaseModel):
     project_id: str
-    relevance: float = Field(ge=0, le=1)
-    reason: str = Field(description="One sentence: which requirements this project proves.")
-
-
-class ProjectSelection(BaseModel):
-    picks: list[ProjectPick] = Field(description="Best projects, most relevant first.")
+    relevance: float = Field(description="Retrieval score; 0 if not retrieved.")
+    covers: list[str] = Field(description="Requirement names this project provides evidence for.")
+    for_coverage: bool = Field(
+        default=False, description="Added beyond the target count to cover remaining gaps."
+    )
 
 
 # ── CV content ────────────────────────────────────────────────────────────────

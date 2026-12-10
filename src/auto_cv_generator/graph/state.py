@@ -1,24 +1,24 @@
 """LangGraph state and runtime context.
 
 State holds what changes during a run; the context holds dependencies that stay fixed
-for the run (the library, settings). Keeping the library out of the state keeps
+for the run (library, models, search index, settings). Keeping those out of the state keeps
 checkpoints small and the state focused on decisions the graph made.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
 from auto_cv_generator.library import Library
 
-if TYPE_CHECKING:
-    from langchain_core.language_models import BaseChatModel
-
 from .schemas import (
+    PROFILE_ID,
+    SKILLS_ID,
     Critique,
     CVDraft,
     MatchStatus,
@@ -26,6 +26,18 @@ from .schemas import (
     ProjectPick,
     RequirementMatch,
 )
+from .selection import coverage_ratio
+
+if TYPE_CHECKING:
+    from langchain_core.language_models import BaseChatModel
+
+    from auto_cv_generator.retrieval import LibraryIndex
+
+
+class Candidate(BaseModel):
+    entry_id: str
+    kind: Literal["project", "experience"]
+    score: float
 
 
 class CVState(BaseModel):
@@ -35,11 +47,11 @@ class CVState(BaseModel):
     # parse_offer
     analysis: OfferAnalysis | None = None
     # retrieve
-    candidate_ids: list[str] = []
-    # select_projects (+ human approval)
-    selected: list[ProjectPick] = []
+    candidates: list[Candidate] = []
     # match_requirements
     matches: list[RequirementMatch] = []
+    # select_projects (+ approve_selection)
+    selected: list[ProjectPick] = []
     # write_cv / critic loop
     draft: CVDraft | None = None
     critique: Critique | None = None
@@ -47,26 +59,39 @@ class CVState(BaseModel):
     # render
     output_dir: Path | None = None
 
+    def shown_ids(self, lib: Library) -> set[str]:
+        """Entries that appear on the CV: selected projects + always-shown sections."""
+        return baseline_ids(lib) | {p.project_id for p in self.selected}
+
     @property
     def gaps(self) -> list[RequirementMatch]:
+        """Requirements the whole library doesn't strongly cover."""
         return [m for m in self.matches if m.status is not MatchStatus.STRONG]
 
     @property
-    def match_score(self) -> float:
-        """Share of requirements covered; must-haves weigh double, partial counts half."""
-        if not self.matches:
-            return 0.0
-        weight = {"must_have": 2.0, "nice_to_have": 1.0}
-        credit = {MatchStatus.STRONG: 1.0, MatchStatus.PARTIAL: 0.5, MatchStatus.MISSING: 0.0}
-        total = sum(weight[m.requirement.importance] for m in self.matches)
-        got = sum(weight[m.requirement.importance] * credit[m.status] for m in self.matches)
-        return got / total
+    def library_fit(self) -> float:
+        """Weighted coverage if everything in the library were shown."""
+        every = {e.entry_id for m in self.matches for e in m.evidence}
+        return coverage_ratio(self.matches, every)
+
+    def cv_fit(self, lib: Library) -> float:
+        """Weighted coverage by what is actually on the CV."""
+        return coverage_ratio(self.matches, self.shown_ids(lib))
+
+
+def baseline_ids(lib: Library) -> set[str]:
+    """Experience, skills and profile are always on the CV."""
+    return {e.id for e in lib.experience} | {SKILLS_ID, PROFILE_ID}
 
 
 @dataclass(frozen=True)
 class CVContext:
     library: Library
     llms: tuple[BaseChatModel, ...]  # primary model + fallbacks
+    index: LibraryIndex
+    target_projects: int = 4  # filled by relevance even if coverage is complete
+    max_projects: int = 6  # hard cap when adding projects to close gaps
+    max_candidates: int = 10  # projects passed to the matching LLM
+    today: date = field(default_factory=date.today)
     max_iterations: int = 3
     min_score: int = 8
-    max_projects: int = 4
