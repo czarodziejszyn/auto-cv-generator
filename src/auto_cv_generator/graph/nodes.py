@@ -23,6 +23,7 @@ from .schemas import (
     Critique,
     CVDraft,
     MatchingResult,
+    MatchStatus,
     OfferAnalysis,
     RequirementCategory,
     RequirementMatch,
@@ -243,6 +244,16 @@ def write_cv(state: CVState, runtime: Runtime[CVContext]) -> dict[str, Any]:
     return {"draft": draft, "iteration": state.iteration + 1}
 
 
+def _known_gaps(state: CVState, lib: Library) -> str:
+    shown = state.shown_ids(lib)
+    gaps = [
+        f"{m.requirement.name} ({m.status_within(shown)})"
+        for m in state.matches
+        if m.status_within(shown) is not MatchStatus.STRONG
+    ]
+    return ", ".join(gaps) or "none"
+
+
 def _rank(critique: Critique, approved: bool) -> tuple[bool, bool, int]:
     return (approved, not critique.unsupported_claims, critique.score)
 
@@ -274,6 +285,7 @@ def critic(state: CVState, runtime: Runtime[CVContext]) -> dict[str, Any]:
                 ),
                 "cv": draft_markdown(state, state.draft, lib),
                 "entries": format_entries(lib, _source_ids(state, lib)),
+                "gaps": _known_gaps(state, lib),
                 "checks": "\n".join(f"- {i}" for i in blocking + advisory) or "- none",
             }
         )

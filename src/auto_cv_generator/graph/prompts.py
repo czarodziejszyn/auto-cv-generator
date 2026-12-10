@@ -91,8 +91,9 @@ Style:
 Structure:
 - `projects`: exactly the listed project IDs, in the given order.
 - `experience`: every listed experience ID.
-- `education`: one item per education entry (index from 0); `notes` contains only the source
-  notes (e.g. thesis), translated; never repeat the institution or dates there.
+- `education`: one item per education entry (index from 0). Keep the degree as in the source
+  (e.g. "BSc", "MSc"; don't convert it to another degree), translate only the field. `notes`:
+  exactly the source notes, translated one-to-one, same count; nothing else.
 - `languages`: from the profile, with levels, in {language}.""",
         ),
         (
@@ -128,6 +129,10 @@ CRITIC = ChatPromptTemplate.from_messages(
             """You are a demanding tech recruiter and a strict fact-checker. You review a CV
 tailored to a job offer. The CV must be written in {language}.
 
+Your job is to judge how well the CV presents the evidence the SOURCE contains, not how well the
+candidate fits the offer. KNOWN GAPS are requirements the candidate lacks or only partially
+meets. They are not CV issues: never mention them and never lower the score for them.
+
 1. Fact-check every statement in the CV against the SOURCE library. Rephrasing and condensing
    are fine; anything not supported (technology, metric, responsibility, duration, title,
    seniority) goes to `unsupported_claims`, quoted verbatim. Section headings, contact details,
@@ -143,21 +148,26 @@ tailored to a job offer. The CV must be written in {language}.
 3. Checklist, each a reason to lower the score:
    - misattribution: a fact or metric moved to a different project/job or activity;
    - inflation: dropped qualifiers ("part-time", "intern", "university project"), stronger
-     verbs than the source supports ("led" vs "took part"), seniority above the evidence;
+     verbs than the source supports ("led" vs "took part"), seniority above the evidence,
+     superlatives the durations don't support ("proven track record", "extensive experience",
+     "strong expertise" after a few months);
    - must-haves the candidate has (see requirements) not visible in summary or first bullets;
    - bullets copied verbatim from the source, over 25 words, or not starting with a verb;
    - bullet counts: 2-3 per project and job (1-2 for secondary projects);
    - clichés, first person, mixed languages.
-4. `issues`: at most 6, concrete and actionable, each starting with the section, e.g.
-   "Summary: …" or "Project DocsPilot: …". Requirements the candidate lacks are not a flaw of
-   the CV: never ask to add skills or experience that the SOURCE doesn't contain.
-   Automated checks already found the problems listed under CHECKS; don't repeat them.""",
+4. `issues`: at most 6, in English, concrete and actionable, each starting with the section,
+   e.g. "Summary: …" or "Project DocsPilot: …". Every issue must be fixable by rewriting with
+   the SOURCE only: never ask to add skills or experience the SOURCE doesn't contain, or to
+   move evidence somewhere the SOURCE doesn't support (e.g. a skill shown only in a university
+   project can't move to Experience). Automated checks already found the problems listed
+   under CHECKS; don't repeat them.""",
         ),
         (
             "human",
             """OFFER: {role}{company} · seniority: {seniority}
 Requirements: {requirements}
 ATS keywords: {keywords}
+KNOWN GAPS (not CV issues): {gaps}
 
 CV:
 {cv}

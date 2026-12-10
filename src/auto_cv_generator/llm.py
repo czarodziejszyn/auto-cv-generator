@@ -8,6 +8,8 @@ Configure with environment variables (a `.env` file in the working directory is 
     CV_RPM     client-side request limit per minute per model, default 8 (free-tier friendly)
     CV_THINKING  Gemini thinking level: minimal / low / medium / high, default low
                (structured extraction doesn't benefit much from more, and it's ~4x faster)
+    CV_CRITIC_THINKING  thinking level for the critic, default medium (subtle problems such as
+               misattributed metrics need more reasoning)
     + the provider's API key, e.g. GOOGLE_API_KEY, GROQ_API_KEY, OPENAI_API_KEY
 """
 
@@ -62,7 +64,10 @@ def model_specs(role: Role = "default") -> list[str]:
     return default
 
 
-def _init(spec: str) -> BaseChatModel:
+_THINKING = {"default": ("CV_THINKING", "low"), "critic": ("CV_CRITIC_THINKING", "medium")}
+
+
+def _init(spec: str, role: Role = "default") -> BaseChatModel:
     provider = spec.split(":", 1)[0] if ":" in spec else None
     if provider in _KEY_HINTS:
         env_var, url = _KEY_HINTS[provider]
@@ -71,7 +76,8 @@ def _init(spec: str) -> BaseChatModel:
 
     extra = {}
     if provider == "google_genai":
-        extra["thinking_level"] = os.environ.get("CV_THINKING", "low")
+        env_var, default = _THINKING[role]
+        extra["thinking_level"] = os.environ.get(env_var, default)
 
     rpm = float(os.environ.get("CV_RPM", "8"))
     limiter = InMemoryRateLimiter(requests_per_second=rpm / 60, check_every_n_seconds=0.1)
@@ -96,7 +102,7 @@ def _init(spec: str) -> BaseChatModel:
 def get_chat_models(role: Role = "default") -> list[BaseChatModel]:
     """Primary model first, then fallbacks. Sampling uses provider defaults (newer Gemini
     models ignore temperature anyway)."""
-    return [_init(spec) for spec in model_specs(role)]
+    return [_init(spec, role) for spec in model_specs(role)]
 
 
 def structured[T: BaseModel](models: Sequence[BaseChatModel], schema: type[T]) -> Runnable:

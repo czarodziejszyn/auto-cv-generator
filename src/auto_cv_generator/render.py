@@ -117,7 +117,8 @@ def build_document(
                 "degree": ce.degree if ce else ", ".join(x for x in (e.degree, e.field) if x),
                 "institution": e.institution,
                 "period": format_period(e.start, e.end, lang),
-                "notes": ce.notes if ce else e.notes,
+                # Translated notes only if they map 1:1 to the source notes (no additions).
+                "notes": ce.notes if ce and len(ce.notes) == len(e.notes) else e.notes,
             }
         )
 

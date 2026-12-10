@@ -71,6 +71,19 @@ def test_build_document_uses_localized_fields_and_library_facts():
     assert doc["languages"] == ["polski (ojczysty)", "angielski (C1)"]
 
 
+def test_education_notes_fall_back_to_source_when_counts_differ():
+    invented = DRAFT.model_copy(
+        update={"education": [DRAFT.education[0].model_copy(update={"notes": ["Studia w toku"]})]}
+    )
+    doc = build_document(invented, LIB, [], "pl")
+    # source has 1 note (thesis), draft has 1 -> accepted; with 2 notes -> source kept
+    assert doc["education"][0]["notes"] == ["Studia w toku"]
+    two = invented.model_copy(
+        update={"education": [invented.education[0].model_copy(update={"notes": ["a", "b"]})]}
+    )
+    assert build_document(two, LIB, [], "pl")["education"][0]["notes"][0].startswith("Thesis")
+
+
 def test_english_cv_has_no_consent_by_default():
     assert build_document(DRAFT, LIB, [], "en")["consent"] is None
 
