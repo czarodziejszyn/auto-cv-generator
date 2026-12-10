@@ -10,3 +10,11 @@ output/
 *.aux
 *.log
 *.out
+
+# personal data
+library/profile.yaml
+
+# vector store
+chroma_db/
+.pytest_cache/
+.ruff_cache/

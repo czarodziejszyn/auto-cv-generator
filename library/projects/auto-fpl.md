@@ -1,5 +1,13 @@
-# Projekt: AutoFPL-Manager (Autonomiczny Agent Optymalizacyjny)
-
+---
+title: AutoFPL-Manager
+summary: Autonomiczny agent optymalizujący skład w Fantasy Premier League (ML + MILP, w pełni w chmurze).
+tech: [Python, LightGBM, Google OR-Tools, MILP, Docker, GitHub Actions, ETL]
+tags: [machine-learning, optimization, mlops]
+# start: 2025-03
+# end: 2025-08
+# links:
+#   - { label: GitHub, url: "https://github.com/czarodziejszyn/..." }
+---
 ## Cel projektu i Architektura
 Stworzyłem autonomiczny system w Pythonie do optymalizacji składu w grze Fantasy Premier League. Projekt łączy inżynierię danych (ETL), klasyczne uczenie maszynowe oraz badania operacyjne, działając całkowicie w chmurze.
 

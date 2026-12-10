@@ -1,0 +1,8 @@
+# Optional. Skills not tied to a single project, grouped by level.
+# Entries can be plain names or {name: ..., aliases: [...]} to help matching offer wording.
+expert:
+  - Python
+proficient:
+  - { name: Docker, aliases: [containers] }
+  - Git
+familiar: []
