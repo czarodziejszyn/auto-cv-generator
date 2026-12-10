@@ -45,7 +45,9 @@ def test_find_run_by_latest_index_and_name(root: Path):
     assert find_run(root, "2026-01-01_acme").name == "2026-01-01_acme"  # exact beats substring
 
 
-@pytest.mark.parametrize("ref, message", [("initech", "No run"), ("01_", "ambiguous"), ("9", "1-3")])
+@pytest.mark.parametrize(
+    "ref, message", [("initech", "No run"), ("01_", "ambiguous"), ("9", "1-3")]
+)
 def test_find_run_errors(root: Path, ref: str, message: str):
     with pytest.raises(RunNotFound, match=message):
         find_run(root, ref)

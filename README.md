@@ -1,5 +1,7 @@
 # Auto CV Generator
 
+[![CI](https://github.com/czarodziejszyn/auto-cv-generator/actions/workflows/ci.yml/badge.svg)](https://github.com/czarodziejszyn/auto-cv-generator/actions/workflows/ci.yml)
+
 A terminal app that tailors your CV to a job offer. Paste an offer, and an agentic
 **LangGraph** pipeline picks your most relevant projects from a personal career library
 (**RAG** over a vector store), writes a CV, refines it in an **LLM critic loop**, and reports
