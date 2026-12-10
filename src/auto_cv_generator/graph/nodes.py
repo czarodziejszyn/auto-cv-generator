@@ -1,0 +1,25 @@
+"""Graph nodes. Each node is a thin wrapper around a plain function that takes its
+dependencies explicitly, so the logic can be used and tested outside the graph."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from langchain_core.language_models import BaseChatModel
+from langgraph.runtime import Runtime
+
+from .prompts import PARSE_OFFER
+from .schemas import OfferAnalysis
+from .state import CVContext, CVState
+
+
+def analyze_offer(llm: BaseChatModel, offer_text: str) -> OfferAnalysis:
+    chain = PARSE_OFFER | llm.with_structured_output(OfferAnalysis)
+    result = chain.invoke({"offer": offer_text.strip()})
+    if not isinstance(result, OfferAnalysis):  # some providers return dicts
+        result = OfferAnalysis.model_validate(result)
+    return result
+
+
+def parse_offer(state: CVState, runtime: Runtime[CVContext]) -> dict[str, Any]:
+    return {"analysis": analyze_offer(runtime.context.llm, state.offer_text)}

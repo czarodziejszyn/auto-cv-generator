@@ -1,0 +1,24 @@
+Python Developer (Mid) — FinTrack sp. z o.o., Warszawa / zdalnie
+
+Dołącz do zespołu, który rozwija platformę do analizy płatności dla e-commerce.
+
+Twoje zadania:
+- rozwój mikroserwisów w Pythonie (Django, FastAPI)
+- projektowanie i optymalizacja baz danych PostgreSQL
+- integracje z systemami płatności i kolejkami wiadomości (Kafka, RabbitMQ)
+
+Wymagania:
+- min. 2 lata doświadczenia komercyjnego w Pythonie
+- znajomość Django lub FastAPI
+- bardzo dobra znajomość SQL i PostgreSQL
+- doświadczenie z Dockerem
+- znajomość Git i praktyk code review
+- język angielski na poziomie B2
+
+Mile widziane:
+- Kafka lub RabbitMQ
+- Celery
+- doświadczenie w branży fintech
+- Terraform, AWS
+
+Oferujemy: UoP lub B2B, prywatną opiekę medyczną, budżet szkoleniowy.

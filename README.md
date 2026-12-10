@@ -36,6 +36,8 @@ cp examples/library/profile.yaml library/profile.yaml  # fill in your data (giti
 uv run cv library                                      # validate your library
 uv run cv ingest                                       # build the search index
 uv run cv search LangChain AWS                         # see which entries match
+cp .env.example .env                                   # add a free Gemini API key
+uv run cv analyze -f examples/offers/ai-engineer-en.txt
 ```
 
 Want to try it without writing your own library first? `examples/library/` holds a complete
@@ -71,6 +73,13 @@ Write in as much detail as you can, because more detail gives the generator more
 Experience files use `company`, `position` and optionally `location` instead of
 `title`/`summary`.
 
+## LLM
+
+Any LangChain chat model works through `init_chat_model`. Set `CV_MODEL="<provider>:<model>"`
+in `.env`. The default is Gemini Flash on the free tier (key from
+[Google AI Studio](https://aistudio.google.com/apikey)). A client-side rate limiter (`CV_RPM`)
+keeps runs within free-tier quotas.
+
 ## Retrieval
 
 `cv ingest` embeds the library locally with
@@ -97,7 +106,7 @@ uv run ruff check . && uv run ruff format .
 - [x] Library format, validation and `cv library`
 - [x] Graph state and structured output schemas
 - [x] `cv ingest` / `cv search`: hybrid retrieval over the library
-- [ ] Offer parsing and requirement extraction
+- [x] Offer parsing and requirement extraction (`cv analyze`)
 - [ ] Project retrieval and selection with human-in-the-loop approval
 - [ ] CV writer and critic loop
 - [ ] PDF rendering, gap report and run history

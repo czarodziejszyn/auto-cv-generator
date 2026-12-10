@@ -1,0 +1,25 @@
+Junior/Mid AI Engineer — Brightlane Software (Kraków, hybrid)
+
+We are building LLM-powered assistants for logistics companies and are looking for an engineer who
+loves shipping AI features to production.
+
+What you will do:
+- Design and build RAG pipelines and agentic workflows
+- Develop backend services that expose AI features through APIs
+- Evaluate and monitor LLM quality in production
+
+Requirements:
+- 1+ years of commercial experience with Python
+- Hands-on experience with LangChain or LangGraph
+- Experience with vector databases (pgvector, Qdrant, Pinecone or similar)
+- Knowledge of REST APIs (FastAPI preferred) and SQL databases
+- Docker and CI/CD basics
+- Fluent English (B2+)
+
+Nice to have:
+- AWS (Lambda, S3, Bedrock)
+- Kubernetes
+- Experience with LLM evaluation frameworks
+- Computer science degree
+
+We offer: B2B 12-18k PLN, private healthcare, MultiSport, 2 days/week in the office.

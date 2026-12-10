@@ -9,10 +9,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
 from auto_cv_generator.library import Library
+
+if TYPE_CHECKING:
+    from langchain_core.language_models import BaseChatModel
 
 from .schemas import (
     Critique,
@@ -62,6 +66,7 @@ class CVState(BaseModel):
 @dataclass(frozen=True)
 class CVContext:
     library: Library
+    llm: BaseChatModel
     max_iterations: int = 3
     min_score: int = 8
     max_projects: int = 4

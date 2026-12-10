@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -8,6 +9,7 @@ from rich.console import Console
 from rich.table import Table
 
 from auto_cv_generator.library import Library, LibraryError, load_library
+from auto_cv_generator.llm import LLMConfigError, get_chat_model, model_spec
 from auto_cv_generator.retrieval import LibraryIndex, index_dir
 
 app = typer.Typer(
@@ -112,6 +114,60 @@ def search(
     for hit in hits[:top]:
         table.add_row(f"{hit.score:.2f}", hit.entry_id, hit.kind, ", ".join(hit.sections[:3]))
     console.print(table)
+
+
+OfferFileOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--file", "-f", help="Read the offer from a file instead of pasting it.", dir_okay=False
+    ),
+]
+
+
+def _read_offer(file: Path | None) -> str:
+    if file:
+        text = file.read_text(encoding="utf-8")
+    else:
+        console.print("[bold]Paste the job offer[/], then press [bold]Ctrl+D[/] on an empty line:")
+        text = sys.stdin.read()
+    if not text.strip():
+        console.print("[bold red]✘[/] The offer is empty.")
+        raise typer.Exit(1)
+    return text
+
+
+def _llm():
+    try:
+        return get_chat_model()
+    except LLMConfigError as exc:
+        console.print(f"[bold red]✘ LLM not configured:[/] {exc}")
+        raise typer.Exit(1) from exc
+
+
+@app.command()
+def analyze(file: OfferFileOpt = None) -> None:
+    """Extract role and requirements from a job offer (first step of `generate`)."""
+    from auto_cv_generator.graph.nodes import analyze_offer
+
+    text = _read_offer(file)
+    llm = _llm()
+    with console.status(f"Analyzing offer with {model_spec()}…"):
+        analysis = analyze_offer(llm, text)
+
+    company = f" @ {analysis.company}" if analysis.company else ""
+    console.print(
+        f"\n[bold]{analysis.role}{company}[/]  "
+        f"[dim]seniority:[/] {analysis.seniority}  [dim]language:[/] {analysis.language}\n"
+    )
+    table = Table(title="Requirements", title_justify="left")
+    table.add_column("requirement", style="bold")
+    table.add_column("importance")
+    table.add_column("category", style="dim")
+    for req in sorted(analysis.requirements, key=lambda r: r.importance != "must_have"):
+        style = "red" if req.importance == "must_have" else "yellow"
+        table.add_row(req.name, f"[{style}]{req.importance}[/]", req.category)
+    console.print(table)
+    console.print(f"[dim]ATS keywords:[/] {', '.join(analysis.keywords)}")
 
 
 def main() -> None:
