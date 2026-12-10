@@ -5,8 +5,10 @@ Greedy weighted set cover:
     a credit (strong 1, partial 0.5). A requirement's coverage is its best credit among the
     entries shown on the CV.
   * Experience, skills and profile are always shown, so they form the baseline.
-  * Phase 1 fills up to `target` projects, each time taking the one with the largest coverage
-    gain (retrieval relevance breaks ties, so the CV is never padded with unrelated work).
+  * Phase 1 fills up to `target` projects, ranked by coverage gain plus a "showcase" term:
+    how much of the offer the project proves on its own (`proof`), scaled by SHOWCASE_WEIGHT.
+    Without it, a strong project whose skills are already covered by a job would be dropped
+    for a weak one that covers one leftover requirement. Retrieval relevance breaks ties.
   * Phase 2 keeps adding projects up to `maximum` while a project still closes a meaningful
     gap (gain >= `min_gain`, i.e. at least a must-have at partial or a nice-to-have at strong).
     Covering every requirement beats sticking to an arbitrary project count.
@@ -18,6 +20,7 @@ from .schemas import Importance, ProjectPick, RequirementMatch
 
 WEIGHT = {Importance.MUST_HAVE: 2.0, Importance.NICE_TO_HAVE: 1.0}
 CREDIT = {"strong": 1.0, "partial": 0.5}
+SHOWCASE_WEIGHT = 0.25
 
 
 def credit(match: RequirementMatch, shown: set[str]) -> float:
@@ -30,6 +33,11 @@ def gain(matches: list[RequirementMatch], shown: set[str], project_id: str) -> f
         WEIGHT[m.requirement.importance] * (credit(m, with_project) - credit(m, shown))
         for m in matches
     )
+
+
+def proof(matches: list[RequirementMatch], project_id: str) -> float:
+    """Weighted evidence the project provides on its own, ignoring what is already covered."""
+    return sum(WEIGHT[m.requirement.importance] * credit(m, {project_id}) for m in matches)
 
 
 def covers(matches: list[RequirementMatch], project_id: str) -> list[str]:
@@ -74,10 +82,19 @@ def select_projects(
     picks: list[ProjectPick] = []
 
     while pool and len(picks) < maximum:
-        best = max(pool, key=lambda p: (gain(matches, shown, p), relevance[p]))
-        best_gain = gain(matches, shown, best)
         filling = len(picks) < target
-        if filling and best_gain == 0 and relevance[best] == 0:
+        if filling:
+            best = max(
+                pool,
+                key=lambda p: (
+                    gain(matches, shown, p) + SHOWCASE_WEIGHT * proof(matches, p),
+                    relevance[p],
+                ),
+            )
+        else:
+            best = max(pool, key=lambda p: (gain(matches, shown, p), relevance[p]))
+        best_gain = gain(matches, shown, best)
+        if filling and best_gain == 0 and proof(matches, best) == 0 and relevance[best] == 0:
             break  # nothing relevant left to fill with
         if not filling and best_gain < min_gain:
             break

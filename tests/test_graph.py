@@ -4,10 +4,10 @@ from datetime import date
 from pathlib import Path
 
 from langchain_core.runnables import RunnableLambda
-from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from auto_cv_generator.graph import CVContext, CVState, build_graph
+from auto_cv_generator.graph.builder import make_checkpointer
 from auto_cv_generator.graph.nodes import format_entries
 from auto_cv_generator.graph.schemas import MatchingResult, OfferAnalysis
 from auto_cv_generator.library import load_library
@@ -93,7 +93,7 @@ def _run_until_interrupt(target_projects=2):
         target_projects=target_projects,
         today=date(2026, 1, 1),
     )
-    graph = build_graph(checkpointer=InMemorySaver())
+    graph = build_graph(checkpointer=make_checkpointer())
     config = {"configurable": {"thread_id": "t1"}}
     result = graph.invoke({"offer_text": "We need an AI engineer"}, config, context=ctx)
     return graph, config, ctx, llm, index, result

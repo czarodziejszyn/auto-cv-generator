@@ -1,8 +1,14 @@
+import inspect
+from enum import Enum
+
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from pydantic import BaseModel
 
-from . import nodes
+from . import nodes, schemas, state
 from .state import CVContext, CVState
 
 STEPS = [
@@ -12,6 +18,21 @@ STEPS = [
     ("select_projects", nodes.select_projects),
     ("approve_selection", nodes.approve_selection),
 ]
+
+
+def _state_types() -> list[tuple[str, str]]:
+    """Our Pydantic models and enums that may appear inside checkpoints."""
+    return [
+        (module.__name__, name)
+        for module in (schemas, state)
+        for name, obj in inspect.getmembers(module, inspect.isclass)
+        if obj.__module__ == module.__name__ and issubclass(obj, BaseModel | Enum)
+    ]
+
+
+def make_checkpointer() -> InMemorySaver:
+    """In-memory checkpointer that explicitly allows our state types to be deserialized."""
+    return InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=_state_types()))
 
 
 def build_graph(checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:

@@ -10,7 +10,8 @@ Extract the offer's requirements precisely; do not judge the candidate.
 Rules for requirements:
 - One requirement per distinct skill or qualification. Split lists ("Python, Go and SQL")
   into separate items, but keep explicit alternatives together ("Python or Go").
-- Use short canonical names in English, whatever the offer's language
+- Write every requirement name in English, whatever the offer's language, using short
+  canonical names
   ("znajomość baz danych PostgreSQL" -> "PostgreSQL"; "doświadczenie z chmurą AWS" -> "AWS").
 - importance: "must_have" for items under required / "wymagania" / "oczekujemy" or stated as
   necessary; "nice_to_have" for "nice to have" / "mile widziane" / "a plus" / "bonus".
@@ -43,11 +44,13 @@ For every requirement (R1, R2, …) return the entries that provide evidence:
 - If there is no evidence, return an empty list.
 - Experience requirements (years, commercial work): compute from the dates (today is {today}).
   Only [experience] entries are commercial; projects can count as partial at most.
-- Spoken languages, education and certificates come from [profile].
+- Spoken languages, education and certificates come from [profile]. A degree still in
+  progress is partial for a degree requirement. A certificate alone is partial evidence.
 - Cite at most 3 entries per requirement, strongest first, using the IDs in square brackets.
-- `why`: a short phrase grounded in the entry's text.
-- `note` for partial or missing requirements: one concrete, honest tip, e.g. a small project
-  that would prove the skill or how to present related experience. Null for strong matches.
+- `why`: at most 8 words, grounded in the entry's text (e.g. "pgvector hybrid search").
+- `note` for partial or missing requirements: one actionable tip addressed to the candidate
+  ("you"), e.g. a small project that would prove the skill, or how to present related
+  experience. Don't restate the evidence. Null for strong matches.
 - Write `why` and `note` in English. Return an assessment for every requirement ID.""",
         ),
         ("human", "Requirements:\n{requirements}\n\nCandidate library:\n{entries}"),

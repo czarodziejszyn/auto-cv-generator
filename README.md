@@ -5,17 +5,18 @@ A terminal app that tailors your CV to a job offer. Paste an offer, and an agent
 (**RAG** over a vector store), writes a CV, refines it in an **LLM critic loop**, and reports
 which requirements you don't meet yet.
 
-> **Status:** work in progress. The library format, graph state and `cv library` command are done;
-> the pipeline nodes are being built step by step (see [Roadmap](#roadmap)).
+> **Status:** work in progress. Offer analysis, retrieval, requirement matching, project selection
+> with human approval and the gap report work end to end. CV writing and PDF rendering are next
+> (see [Roadmap](#roadmap)).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[parse_offer] --> B[retrieve<br/>RAG]
-    B --> C[select_projects]
-    C --> D{{human approval}}
-    D --> E[match_requirements]
+    A[parse_offer<br/>LLM] --> B[retrieve<br/>hybrid RAG]
+    B --> C[match_requirements<br/>LLM]
+    C --> D[select_projects<br/>set cover]
+    D --> E{{approve_selection<br/>human-in-the-loop}}
     E --> F[write_cv]
     F --> G[critic]
     G -- score < threshold --> F
@@ -37,8 +38,10 @@ uv run cv library                                      # validate your library
 uv run cv ingest                                       # build the search index
 uv run cv search LangChain AWS                         # see which entries match
 cp .env.example .env                                   # add a free Gemini API key
-uv run cv analyze -f examples/offers/ai-engineer-en.txt
+uv run cv generate -l examples/library -f examples/offers/ai-engineer-en.txt
 ```
+
+`cv generate` without `-f` lets you paste the offer, and `--yes` skips the approval prompt.
 
 Want to try it without writing your own library first? `examples/library/` holds a complete
 **fictional** persona (8 projects, 2 jobs). Pass `-l examples/library` to any command.
@@ -73,13 +76,33 @@ Write in as much detail as you can, because more detail gives the generator more
 Experience files use `company`, `position` and optionally `location` instead of
 `title`/`summary`.
 
+## How projects are selected
+
+The LLM is used for judgement and a deterministic algorithm for optimisation.
+
+1. **`match_requirements` (LLM):** for each requirement, the model cites which library entries
+   prove it, as `strong` or `partial`, with a short justification. IDs it invents are discarded.
+   This step covers the whole library, so it also produces the gap report.
+2. **`select_projects` (greedy weighted set cover):** must-haves weigh 2, nice-to-haves 1;
+   strong evidence counts 1, partial 0.5. Experience, skills and profile are always on the CV, so
+   they count as already covered.
+   - Up to the target (4), each step picks the project with the highest coverage gain plus a
+     *showcase* term (how much of the offer the project proves on its own). This way a strong
+     project isn't dropped just because a job already covers the same skills.
+   - Above the target (up to 6), projects are added **only** while they close a real gap, at
+     least a must-have at partial. A complete CV beats a fixed project count.
+3. **`approve_selection` (LangGraph `interrupt`):** the graph pauses with a checkpoint, and you
+   accept or reorder the projects. The report then shows the evidence that is actually on the
+   CV, and flags requirements whose proof sits in a project you left out.
+
 ## LLM
 
 Any LangChain chat model works through `init_chat_model`. In `.env`, set
 `CV_MODEL="<provider>:<model>,<fallback>,…"`. The default is a chain of Gemini Flash models on the
 free tier (key from [Google AI Studio](https://aistudio.google.com/apikey)). When a model is
 overloaded or rate-limited, the call falls back to the next model, and a client-side rate limiter
-(`CV_RPM`) keeps runs within free-tier quotas.
+(`CV_RPM`) keeps runs within free-tier quotas. For Gemini, the thinking level defaults to `low`
+(`CV_THINKING`): on the matching step it's about 4× faster with the same results.
 
 ## Retrieval
 
@@ -108,6 +131,6 @@ uv run ruff check . && uv run ruff format .
 - [x] Graph state and structured output schemas
 - [x] `cv ingest` / `cv search`: hybrid retrieval over the library
 - [x] Offer parsing and requirement extraction (`cv analyze`)
-- [ ] Project retrieval and selection with human-in-the-loop approval
+- [x] Requirement matching, coverage-driven project selection, human-in-the-loop approval, gap report
 - [ ] CV writer and critic loop
 - [ ] PDF rendering, gap report and run history

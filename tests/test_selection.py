@@ -66,6 +66,20 @@ def test_exceeds_target_to_cover_must_have_gaps():
     assert picks[2].for_coverage and picks[2].covers == ["C"]
 
 
+def test_showcase_keeps_strong_project_whose_skills_a_job_already_covers():
+    m = [
+        match("Python", MUST, job="strong", big="strong"),
+        match("PostgreSQL", MUST, job="strong", big="strong"),
+        match("Docker", MUST, job="strong", big="strong"),
+        match("Code review", MUST, small="partial"),
+    ]
+    rel = {"big": 0.6, "small": 0.6}
+    # big: gain 0 + 0.25 * 6 = 1.5 beats small: gain 1 + 0.25 * 1 = 1.25
+    picks = select_projects(m, rel, {"job"}, target=1)
+    # ...and small is still added afterwards because it closes a must-have gap
+    assert [(p.project_id, p.for_coverage) for p in picks] == [("big", False), ("small", True)]
+
+
 def test_respects_maximum():
     m = [match(f"R{i}", MUST, **{f"p{i}": "strong"}) for i in range(10)]
     picks = select_projects(m, {f"p{i}": 0.5 for i in range(10)}, set(), target=2, maximum=4)

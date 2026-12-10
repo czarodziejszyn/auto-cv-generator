@@ -4,6 +4,8 @@ Configure with environment variables (a `.env` file in the working directory is 
     CV_MODEL   comma-separated "<provider>:<model>" list; later models are fallbacks used when
                the earlier ones fail (overloaded, rate-limited). Default: Gemini Flash chain.
     CV_RPM     client-side request limit per minute per model, default 8 (free-tier friendly)
+    CV_THINKING  Gemini thinking level: minimal / low / medium / high, default low
+               (structured extraction doesn't benefit much from more, and it's ~4x faster)
     + the provider's API key, e.g. GOOGLE_API_KEY, GROQ_API_KEY, OPENAI_API_KEY
 """
 
@@ -19,12 +21,13 @@ from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_core.runnables import Runnable
 from pydantic import BaseModel
 
-# Newest first. Free-tier quotas are per model, and new models are often overloaded (503),
-# so falling back to an older Flash keeps runs going.
+# Most reliable first: the newest Flash on the free tier often answers 503 or hangs until a
+# 504 deadline, so it is only a fallback. Free-tier quotas are per model, so fallbacks also
+# help with rate limits.
 DEFAULT_MODELS = (
-    "google_genai:gemini-3.8-flash,google_genai:gemini-3.6-flash,google_genai:gemini-3.5-flash-lite"
+    "google_genai:gemini-3.6-flash,google_genai:gemini-3.8-flash,google_genai:gemini-3.5-flash-lite"
 )
-REQUEST_TIMEOUT_S = 90
+REQUEST_TIMEOUT_S = 60
 
 _KEY_HINTS = {
     "google_genai": ("GOOGLE_API_KEY", "https://aistudio.google.com/apikey"),
@@ -51,6 +54,10 @@ def _init(spec: str) -> BaseChatModel:
         if not os.environ.get(env_var):
             raise LLMConfigError(f"{env_var} is not set. Get a key at {url} and put it in .env")
 
+    extra = {}
+    if provider == "google_genai":
+        extra["thinking_level"] = os.environ.get("CV_THINKING", "low")
+
     rpm = float(os.environ.get("CV_RPM", "8"))
     limiter = InMemoryRateLimiter(requests_per_second=rpm / 60, check_every_n_seconds=0.1)
     try:
@@ -60,6 +67,7 @@ def _init(spec: str) -> BaseChatModel:
             rate_limiter=limiter,
             max_retries=1,
             timeout=REQUEST_TIMEOUT_S,
+            **extra,
         )
     except ImportError as exc:  # provider package not installed
         raise LLMConfigError(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -168,6 +169,137 @@ def analyze(file: OfferFileOpt = None) -> None:
         table.add_row(req.name, f"[{style}]{req.importance}[/]", req.category)
     console.print(table)
     console.print(f"[dim]ATS keywords:[/] {', '.join(analysis.keywords)}")
+
+
+_STEP_MESSAGES = {
+    "parse_offer": "Analyzing the offer…",
+    "retrieve": "Searching your library…",
+    "match_requirements": "Matching requirements against your experience…",
+    "select_projects": "Selecting projects…",
+}
+
+
+def _step_summary(node: str, update: dict) -> str | None:
+    if node == "parse_offer":
+        a = update["analysis"]
+        must = sum(r.importance == "must_have" for r in a.requirements)
+        company = f" @ {a.company}" if a.company else ""
+        return (
+            f"Offer analyzed: {a.role}{company} · {len(a.requirements)} requirements "
+            f"({must} must-have)"
+        )
+    if node == "retrieve":
+        n = sum(c.kind == "project" for c in update["candidates"])
+        return f"Shortlisted {n} candidate projects"
+    if node == "match_requirements":
+        counts = {"strong": 0, "partial": 0, "missing": 0}
+        for m in update["matches"]:
+            counts[m.status] += 1
+        return (
+            f"Matched requirements: {counts['strong']} strong · {counts['partial']} partial · "
+            f"{counts['missing']} missing"
+        )
+    if node == "select_projects":
+        picks = update["selected"]
+        extra = sum(p.for_coverage for p in picks)
+        more = f" (+{extra} added to close gaps)" if extra else ""
+        return f"Selected {len(picks)} projects{more}"
+    return None
+
+
+def _ask_selection(state, lib: Library) -> list[str]:
+    """Interactive approval of the project selection. Returns the final project IDs."""
+    from rich.prompt import Prompt
+
+    from auto_cv_generator.report import candidates_table
+
+    projects = [c.entry_id for c in state.candidates if c.kind == "project"]
+    selected = [p.project_id for p in state.selected]
+    while True:
+        console.print()
+        console.print(candidates_table(state, lib, selected))
+        answer = Prompt.ask(
+            "\nUse this selection? [bold]y[/]es / [bold]e[/]dit / [bold]q[/]uit",
+            choices=["y", "e", "q"],
+            default="y",
+            show_choices=False,
+        )
+        if answer == "y":
+            return selected
+        if answer == "q":
+            raise typer.Exit(0)
+        raw = Prompt.ask("Project numbers in CV order, e.g. [bold]1 3 4[/]")
+        try:
+            chosen = [projects[int(x) - 1] for x in raw.replace(",", " ").split()]
+        except (ValueError, IndexError):
+            console.print("[red]Use numbers from the # column.[/]")
+            continue
+        if chosen:
+            selected = list(dict.fromkeys(chosen))  # dedupe, keep order
+
+
+@app.command()
+def generate(
+    file: OfferFileOpt = None,
+    path: LibraryOpt = DEFAULT_LIBRARY,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Accept the project selection without asking.")
+    ] = False,
+) -> None:
+    """Tailor a CV to a job offer (currently: analysis, selection and gap report)."""
+    import uuid
+
+    from langgraph.types import Command
+
+    from auto_cv_generator.graph import CVContext, CVState, build_graph
+    from auto_cv_generator.graph.builder import make_checkpointer
+    from auto_cv_generator.report import header, requirements_report
+
+    lib = _load(path)
+    text = _read_offer(file)
+    llms = _llm()
+
+    with console.status("Loading search index…"):
+        if LibraryIndex.is_current(lib, path):
+            index = LibraryIndex(lib, path)
+        else:
+            console.print("[yellow]![/] Library changed since last ingest, re-indexing…")
+            index, _ = LibraryIndex.build(lib, path)
+
+    graph = build_graph(checkpointer=make_checkpointer())
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    context = CVContext(library=lib, llms=tuple(llms), index=index)
+    console.print(f"[dim]Model: {model_specs()[0]} (+{len(llms) - 1} fallbacks)[/]")
+
+    graph_input: object = {"offer_text": text}
+    while True:
+        with console.status(_STEP_MESSAGES["parse_offer"]) as status:
+            started = time.perf_counter()
+            for chunk in graph.stream(graph_input, config, context=context, stream_mode="updates"):
+                for node, update in chunk.items():
+                    if node == "__interrupt__" or not update:
+                        continue
+                    took = time.perf_counter() - started
+                    if summary := _step_summary(node, update):
+                        console.print(f"[green]✔[/] {summary} [dim]{took:.1f}s[/]")
+                    started = time.perf_counter()
+                    nxt = graph.get_state(config).next
+                    if nxt and nxt[0] in _STEP_MESSAGES:
+                        status.update(_STEP_MESSAGES[nxt[0]])
+
+        snapshot = graph.get_state(config)
+        if not snapshot.next:
+            break
+        state = CVState.model_validate(snapshot.values)
+        if snapshot.next[0] == "approve_selection":
+            ids = [p.project_id for p in state.selected] if yes else _ask_selection(state, lib)
+            graph_input = Command(resume=ids)
+
+    final = CVState.model_validate(graph.get_state(config).values)
+    console.print()
+    console.print(header(final))
+    console.print()
+    console.print(requirements_report(final, lib))
 
 
 def main() -> None:
