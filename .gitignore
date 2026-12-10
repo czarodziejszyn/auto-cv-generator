@@ -15,6 +15,6 @@ output/
 library/profile.yaml
 
 # vector store
-chroma_db/
+.index/
 .pytest_cache/
 .ruff_cache/

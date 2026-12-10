@@ -34,6 +34,8 @@ flowchart LR
 uv sync
 cp examples/library/profile.yaml library/profile.yaml  # fill in your data (gitignored)
 uv run cv library                                      # validate your library
+uv run cv ingest                                       # build the search index
+uv run cv search LangChain AWS                         # see which entries match
 ```
 
 Want to try it without writing your own library first? `examples/library/` holds a complete
@@ -69,6 +71,20 @@ Write in as much detail as you can, because more detail gives the generator more
 Experience files use `company`, `position` and optionally `location` instead of
 `title`/`summary`.
 
+## Retrieval
+
+`cv ingest` embeds the library locally with
+[`multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small) (CPU-friendly,
+works for Polish and English) into a Chroma store in `<library>/.index/`.
+
+- **Chunking:** each entry becomes an overview chunk (title, summary, tech) plus one chunk per
+  `## section`, each prefixed with the entry name.
+- **Hybrid scoring:** for each query, an entry's best chunk similarity is blended with an exact
+  technology match (skill aliases count, e.g. `k8s` → Kubernetes). Scores are then averaged across
+  queries, so entries that cover more requirements rank higher.
+- **Staleness check:** the index stores a fingerprint of the library, and commands warn when you
+  have edited the library since the last ingest.
+
 ## Development
 
 ```bash
@@ -80,7 +96,7 @@ uv run ruff check . && uv run ruff format .
 
 - [x] Library format, validation and `cv library`
 - [x] Graph state and structured output schemas
-- [ ] `cv ingest`: index the library into Chroma
+- [x] `cv ingest` / `cv search`: hybrid retrieval over the library
 - [ ] Offer parsing and requirement extraction
 - [ ] Project retrieval and selection with human-in-the-loop approval
 - [ ] CV writer and critic loop
