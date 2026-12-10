@@ -5,8 +5,8 @@ A terminal app that tailors your CV to a job offer. Paste an offer, and an agent
 (**RAG** over a vector store), writes a CV, refines it in an **LLM critic loop**, and reports
 which requirements you don't meet yet.
 
-> **Status:** the full pipeline works end to end, from pasted offer to PDF and gap report. Next up:
-> run history and polishing (see [Roadmap](#roadmap)).
+> **Status:** the full pipeline works end to end, from pasted offer to PDF and gap report, with
+> run history (see [Roadmap](#roadmap)).
 
 ## How it works
 
@@ -41,6 +41,13 @@ uv run cv generate -l examples/library -f examples/offers/ai-engineer-en.txt
 ```
 
 `cv generate` without `-f` lets you paste the offer, and `--yes` skips the approval prompt.
+
+```bash
+uv run cv list                # past runs: company, role, language, critic score
+uv run cv show fintrack       # requirement & gap report of a run (number, name or part of it)
+uv run cv render              # rebuild the latest PDF with the current library/template, no LLM calls
+uv run cv open 2              # open a run's PDF
+```
 
 Want to try it without writing your own library first? `examples/library/` holds a complete
 **fictional** persona (8 projects, 2 jobs). Pass `-l examples/library` to any command.
@@ -158,4 +165,4 @@ uv run ruff check . && uv run ruff format .
 - [x] Requirement matching, coverage-driven project selection, human-in-the-loop approval, gap report
 - [x] CV writer and critic loop with rule checks (page count, structure, ATS keywords)
 - [x] Typst PDF rendering, Markdown CV and gap report
-- [ ] Run history (`cv list`, re-render an earlier run)
+- [x] Run history: `cv list`, `cv show`, `cv render` (no LLM calls), `cv open`

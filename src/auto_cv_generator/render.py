@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date
+from datetime import date, datetime
 from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -227,22 +227,27 @@ def output_dir_for(root: Path, company: str | None, role: str, today: date) -> P
     return path
 
 
-def write_outputs(state: CVState, lib: Library, root: Path, today: date) -> Path:
-    """Write cv.pdf, cv.md, report.md, offer.txt and run.json into a new output folder."""
+def render_run(state: CVState, lib: Library, out: Path) -> None:
+    """(Re)write cv.pdf, cv.md and report.md for a finished run into `out`."""
     from auto_cv_generator.report import report_markdown
 
     assert state.analysis
     draft = state.best_draft or state.draft
     assert draft
-    out = output_dir_for(root, state.analysis.company, state.analysis.role, today)
-    out.mkdir(parents=True)
-
     ids = [p.project_id for p in state.selected]
     doc = build_document(draft, lib, ids, state.analysis.language)
     render_pdf(doc, out / "cv.pdf")
     (out / "cv.md").write_text(document_markdown(doc), encoding="utf-8")
     (out / "report.md").write_text(report_markdown(state, lib), encoding="utf-8")
+
+
+def write_outputs(state: CVState, lib: Library, root: Path, today: date) -> Path:
+    """Create a new output folder with cv.pdf, cv.md, report.md, offer.txt and run.json."""
+    assert state.analysis
+    out = output_dir_for(root, state.analysis.company, state.analysis.role, today)
+    out.mkdir(parents=True)
+    render_run(state, lib, out)
     (out / "offer.txt").write_text(state.offer_text, encoding="utf-8")
-    run = state.model_copy(update={"output_dir": out})
+    run = state.model_copy(update={"output_dir": out, "finished_at": datetime.now()})
     (out / "run.json").write_text(run.model_dump_json(indent=2), encoding="utf-8")
     return out

@@ -32,6 +32,29 @@ LibraryOpt = Annotated[
 ]
 DEFAULT_LIBRARY = Path("library")
 
+OutputOpt = Annotated[
+    Path,
+    typer.Option(
+        "--output", "-o", envvar="CV_OUTPUT", help="Folder for generated runs.", file_okay=False
+    ),
+]
+DEFAULT_OUTPUT = Path("output")
+
+RunLibraryOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--library",
+        "-l",
+        help="Library to render with. Default: the one the run was generated from.",
+        file_okay=False,
+    ),
+]
+
+RunArg = Annotated[
+    str | None,
+    typer.Argument(help="Run number from `cv list` (1 = newest) or folder name. Default: latest."),
+]
+
 
 @app.callback()
 def _root() -> None:
@@ -283,6 +306,7 @@ def generate(
     yes: Annotated[
         bool, typer.Option("--yes", "-y", help="Accept the project selection without asking.")
     ] = False,
+    output: OutputOpt = DEFAULT_OUTPUT,
 ) -> None:
     """Tailor a CV to a job offer: analysis, project selection, writing, review and PDF."""
     import uuid
@@ -307,11 +331,15 @@ def generate(
     graph = build_graph(checkpointer=make_checkpointer())
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     context = CVContext(
-        library=lib, llms=tuple(llms), critic_llms=tuple(_llm("critic")), index=index
+        library=lib,
+        llms=tuple(llms),
+        critic_llms=tuple(_llm("critic")),
+        index=index,
+        output_root=output,
     )
     console.print(f"[dim]Model: {model_specs()[0]} (+{len(llms) - 1} fallbacks)[/]")
 
-    graph_input: object = {"offer_text": text}
+    graph_input: object = {"offer_text": text, "library_root": path.resolve()}
     while True:
         with console.status(_STEP_MESSAGES["parse_offer"]) as status:
             started = time.perf_counter()
@@ -367,6 +395,115 @@ def generate(
             f"[bold green]✔ CV ready:[/] {out / 'cv.pdf'}\n"
             f"  [dim]also: cv.md (for job portals) · report.md (gaps & review) · offer.txt[/]"
         )
+
+
+# ── run history ───────────────────────────────────────────────────────────────
+
+
+def _run_library(run, path: Path | None) -> Library:
+    return _load(path or run.state.library_root or DEFAULT_LIBRARY)
+
+
+def _find(output: Path, ref: str | None):
+    from auto_cv_generator.history import RunNotFound, find_run
+
+    try:
+        return find_run(output, ref)
+    except RunNotFound as exc:
+        console.print(f"[bold red]✘[/] {exc}")
+        raise typer.Exit(1) from exc
+
+
+@app.command("list")
+def list_(output: OutputOpt = DEFAULT_OUTPUT) -> None:
+    """List generated CVs, newest first."""
+    from auto_cv_generator.history import list_runs
+
+    runs = list_runs(output)
+    if not runs:
+        console.print(f"[dim]No runs in {output}/ yet — create one with `cv generate`.[/]")
+        return
+    table = Table(title_justify="left", show_edge=False)
+    table.add_column("#", justify="right", style="dim")
+    table.add_column("company", style="bold")
+    table.add_column("role")
+    table.add_column("lang", justify="center")
+    table.add_column("projects", justify="right")
+    table.add_column("review", justify="right")
+    table.add_column("folder", style="cyan", no_wrap=True)
+    for i, run in enumerate(runs, 1):
+        s = run.state
+        a = s.analysis
+        c = s.best_critique
+        if s.review_failed:
+            review = "[yellow]skipped[/]"
+        elif c:
+            style = "green" if s.approved else "yellow"
+            review = f"[{style}]{c.score}/10[/]"
+        else:
+            review = "—"
+        table.add_row(
+            str(i),
+            (a.company if a else None) or "—",
+            a.role if a else "—",
+            a.language if a else "",
+            str(len(s.selected)),
+            review,
+            run.name,
+        )
+    console.print(table)
+
+
+@app.command()
+def show(
+    run: RunArg = None, output: OutputOpt = DEFAULT_OUTPUT, path: RunLibraryOpt = None
+) -> None:
+    """Show the requirement & gap report of a run."""
+    from auto_cv_generator.report import header, requirements_report
+
+    r = _find(output, run)
+    lib = _run_library(r, path)
+    console.print(f"[dim]{r.path}[/]\n")
+    console.print(header(r.state))
+    console.print()
+    console.print(requirements_report(r.state, lib))
+    c = r.state.best_critique
+    if c and c.issues:
+        console.print(f"\n[bold]Critic ({c.score}/10) remaining issues:[/]")
+        for issue in c.issues:
+            console.print(f"  [dim]·[/] {issue}")
+
+
+@app.command()
+def render(
+    run: RunArg = None, output: OutputOpt = DEFAULT_OUTPUT, path: RunLibraryOpt = None
+) -> None:
+    """Re-render a run's PDF and Markdown with the current library and template (no LLM calls).
+
+    Useful after changing contact details, links or dates in the library, or the template."""
+    from auto_cv_generator.render import render_run
+
+    r = _find(output, run)
+    lib = _run_library(r, path)
+    known = {p.id for p in lib.projects}
+    missing = [p.project_id for p in r.state.selected if p.project_id not in known]
+    if missing:
+        console.print(
+            f"[bold red]✘[/] Projects used by this run are no longer in the library: "
+            f"{', '.join(missing)}. Use the library the run was generated from (-l)."
+        )
+        raise typer.Exit(1)
+    render_run(r.state, lib, r.path)
+    console.print(f"[bold green]✔[/] Re-rendered {r.path / 'cv.pdf'}")
+
+
+@app.command("open")
+def open_(run: RunArg = None, output: OutputOpt = DEFAULT_OUTPUT) -> None:
+    """Open a run's PDF in the default viewer."""
+    r = _find(output, run)
+    pdf = r.path / "cv.pdf"
+    if typer.launch(str(pdf)) != 0:
+        console.print(f"[yellow]![/] Could not open a viewer. The PDF is at {pdf}")
 
 
 def main() -> None:

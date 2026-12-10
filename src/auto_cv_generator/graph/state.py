@@ -8,7 +8,7 @@ checkpoints small and the state focused on decisions the graph made.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -43,6 +43,7 @@ class Candidate(BaseModel):
 class CVState(BaseModel):
     # input
     offer_text: str
+    library_root: Path | None = None  # recorded so history commands can reuse it
 
     # parse_offer
     analysis: OfferAnalysis | None = None
@@ -62,6 +63,7 @@ class CVState(BaseModel):
     best_critique: Critique | None = None
     # render
     output_dir: Path | None = None
+    finished_at: datetime | None = None
 
     def shown_ids(self, lib: Library) -> set[str]:
         """Entries that appear on the CV: selected projects + always-shown sections."""
