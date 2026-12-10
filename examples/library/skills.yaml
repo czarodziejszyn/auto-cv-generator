@@ -1,0 +1,12 @@
+expert:
+  - Python
+  - SQL
+  - Git
+proficient:
+  - { name: PostgreSQL, aliases: [Postgres] }
+  - { name: Docker, aliases: [containers] }
+  - TypeScript
+  - Linux
+familiar:
+  - Go
+  - { name: Kubernetes, aliases: [k8s] }

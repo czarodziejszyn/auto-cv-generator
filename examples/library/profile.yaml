@@ -1,0 +1,27 @@
+# Demo persona — fictional. Also the template for your own library/profile.yaml.
+name: Alex Novak
+headline: Software Engineer | Python, AI & Cloud
+about: >
+  Computer science student and software engineer who likes shipping end-to-end products:
+  from data pipelines and ML models to APIs, infrastructure and the UI on top.
+contact:
+  email: alex.novak@example.com
+  phone: "+48 600 000 000"
+  location: Kraków, Poland
+  links:
+    - { label: GitHub, url: "https://github.com/alexnovak-demo" }
+    - { label: LinkedIn, url: "https://linkedin.com/in/alexnovak-demo" }
+languages:
+  - { name: Polish, level: native }
+  - { name: English, level: C1 }
+  - { name: German, level: A2 }
+education:
+  - institution: AGH University of Krakow
+    degree: BSc
+    field: Computer Science
+    start: 2022
+    end: present
+    notes: ["Thesis: retrieval-augmented question answering over technical documentation"]
+certificates:
+  - AWS Certified Cloud Practitioner (2025)
+interests: [rock climbing, chess, open-source]

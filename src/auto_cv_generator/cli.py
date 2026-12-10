@@ -51,9 +51,9 @@ def library(path: LibraryOpt = DEFAULT_LIBRARY) -> None:
     console.print(f"[bold green]✔[/] Library for [bold]{lib.profile.name}[/] is valid\n")
 
     projects = Table(title="Projects", title_justify="left", show_lines=False)
-    projects.add_column("id", style="cyan")
+    projects.add_column("id", style="cyan", no_wrap=True)
     projects.add_column("title", style="bold")
-    projects.add_column("period", style="dim")
+    projects.add_column("period", style="dim", no_wrap=True)
     projects.add_column("tech")
     for p in lib.projects:
         period = " – ".join(x for x in (p.start, p.end) if x) or "—"

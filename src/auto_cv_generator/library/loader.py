@@ -93,7 +93,7 @@ def load_library(root: Path) -> Library:
     profile: Profile | None = None
     profile_path = root / "profile.yaml"
     if not profile_path.exists():
-        errors.append(f"{profile_path}: missing (copy profile.example.yaml to get started)")
+        errors.append(f"{profile_path}: missing (see examples/library/profile.yaml for a template)")
     else:
         try:
             profile = Profile(**(yaml.safe_load(profile_path.read_text(encoding="utf-8")) or {}))

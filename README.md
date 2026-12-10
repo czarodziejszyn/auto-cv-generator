@@ -32,9 +32,12 @@ flowchart LR
 
 ```bash
 uv sync
-cp library/profile.example.yaml library/profile.yaml   # fill in your data (gitignored)
-uv run cv library                                       # validate the library
+cp examples/library/profile.yaml library/profile.yaml  # fill in your data (gitignored)
+uv run cv library                                      # validate your library
 ```
+
+Want to try it without writing your own library first? `examples/library/` holds a complete
+**fictional** persona (8 projects, 2 jobs). Pass `-l examples/library` to any command.
 
 ## Career library
 

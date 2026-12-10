@@ -76,7 +76,7 @@ def test_collects_all_errors(library_dir: Path):
     assert "baddate.md: start" in errors
 
 
-def test_bundled_example_profile_is_valid(library_dir: Path):
-    example = Path(__file__).parents[1] / "library" / "profile.example.yaml"
-    (library_dir / "profile.yaml").write_text(example.read_text())
-    assert load_library(library_dir).profile.name
+def test_demo_library_is_valid():
+    lib = load_library(Path(__file__).parents[1] / "examples" / "library")
+    assert len(lib.projects) >= 5
+    assert lib.experience
