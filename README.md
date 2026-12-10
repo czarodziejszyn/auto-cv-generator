@@ -75,10 +75,11 @@ Experience files use `company`, `position` and optionally `location` instead of
 
 ## LLM
 
-Any LangChain chat model works through `init_chat_model`. Set `CV_MODEL="<provider>:<model>"`
-in `.env`. The default is Gemini Flash on the free tier (key from
-[Google AI Studio](https://aistudio.google.com/apikey)). A client-side rate limiter (`CV_RPM`)
-keeps runs within free-tier quotas.
+Any LangChain chat model works through `init_chat_model`. In `.env`, set
+`CV_MODEL="<provider>:<model>,<fallback>,…"`. The default is a chain of Gemini Flash models on the
+free tier (key from [Google AI Studio](https://aistudio.google.com/apikey)). When a model is
+overloaded or rate-limited, the call falls back to the next model, and a client-side rate limiter
+(`CV_RPM`) keeps runs within free-tier quotas.
 
 ## Retrieval
 

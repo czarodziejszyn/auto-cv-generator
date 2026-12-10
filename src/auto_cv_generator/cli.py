@@ -9,7 +9,7 @@ from rich.console import Console
 from rich.table import Table
 
 from auto_cv_generator.library import Library, LibraryError, load_library
-from auto_cv_generator.llm import LLMConfigError, get_chat_model, model_spec
+from auto_cv_generator.llm import LLMConfigError, get_chat_models, model_specs
 from auto_cv_generator.retrieval import LibraryIndex, index_dir
 
 app = typer.Typer(
@@ -138,7 +138,7 @@ def _read_offer(file: Path | None) -> str:
 
 def _llm():
     try:
-        return get_chat_model()
+        return get_chat_models()
     except LLMConfigError as exc:
         console.print(f"[bold red]✘ LLM not configured:[/] {exc}")
         raise typer.Exit(1) from exc
@@ -150,9 +150,9 @@ def analyze(file: OfferFileOpt = None) -> None:
     from auto_cv_generator.graph.nodes import analyze_offer
 
     text = _read_offer(file)
-    llm = _llm()
-    with console.status(f"Analyzing offer with {model_spec()}…"):
-        analysis = analyze_offer(llm, text)
+    llms = _llm()
+    with console.status(f"Analyzing offer with {model_specs()[0]}…"):
+        analysis = analyze_offer(llms, text)
 
     company = f" @ {analysis.company}" if analysis.company else ""
     console.print(

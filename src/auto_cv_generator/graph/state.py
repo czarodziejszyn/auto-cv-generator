@@ -66,7 +66,7 @@ class CVState(BaseModel):
 @dataclass(frozen=True)
 class CVContext:
     library: Library
-    llm: BaseChatModel
+    llms: tuple[BaseChatModel, ...]  # primary model + fallbacks
     max_iterations: int = 3
     min_score: int = 8
     max_projects: int = 4

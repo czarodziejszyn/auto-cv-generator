@@ -1,22 +1,30 @@
 """Chat model factory. Provider-agnostic via LangChain's `init_chat_model`.
 
-Configure with environment variables (a `.env` file in the project root is loaded):
-    CV_MODEL   "<provider>:<model>", default: Gemini Flash (free tier)
-    CV_RPM     client-side request limit per minute, default 8 (stays under free-tier quotas)
+Configure with environment variables (a `.env` file in the working directory is loaded):
+    CV_MODEL   comma-separated "<provider>:<model>" list; later models are fallbacks used when
+               the earlier ones fail (overloaded, rate-limited). Default: Gemini Flash chain.
+    CV_RPM     client-side request limit per minute per model, default 8 (free-tier friendly)
     + the provider's API key, e.g. GOOGLE_API_KEY, GROQ_API_KEY, OPENAI_API_KEY
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_core.runnables import Runnable
+from pydantic import BaseModel
 
-# Alias that always points at the current Flash model, so model retirements don't break us.
-DEFAULT_MODEL = "google_genai:gemini-flash-latest"
+# Newest first. Free-tier quotas are per model, and new models are often overloaded (503),
+# so falling back to an older Flash keeps runs going.
+DEFAULT_MODELS = (
+    "google_genai:gemini-3.8-flash,google_genai:gemini-3.6-flash,google_genai:gemini-3.5-flash-lite"
+)
+REQUEST_TIMEOUT_S = 90
 
 _KEY_HINTS = {
     "google_genai": ("GOOGLE_API_KEY", "https://aistudio.google.com/apikey"),
@@ -30,15 +38,14 @@ class LLMConfigError(Exception):
     pass
 
 
-def model_spec() -> str:
-    load_dotenv()
-    return os.environ.get("CV_MODEL", DEFAULT_MODEL)
+def model_specs() -> list[str]:
+    load_dotenv(find_dotenv(usecwd=True))
+    raw = os.environ.get("CV_MODEL") or DEFAULT_MODELS
+    return [s.strip() for s in raw.split(",") if s.strip()]
 
 
-def get_chat_model(spec: str | None = None, temperature: float = 0.2) -> BaseChatModel:
-    spec = spec or model_spec()
+def _init(spec: str) -> BaseChatModel:
     provider = spec.split(":", 1)[0] if ":" in spec else None
-
     if provider in _KEY_HINTS:
         env_var, url = _KEY_HINTS[provider]
         if not os.environ.get(env_var):
@@ -47,10 +54,30 @@ def get_chat_model(spec: str | None = None, temperature: float = 0.2) -> BaseCha
     rpm = float(os.environ.get("CV_RPM", "8"))
     limiter = InMemoryRateLimiter(requests_per_second=rpm / 60, check_every_n_seconds=0.1)
     try:
-        return init_chat_model(spec, temperature=temperature, rate_limiter=limiter, max_retries=3)
+        # Few retries: on overload it's faster to move to the fallback model.
+        return init_chat_model(
+            spec,
+            rate_limiter=limiter,
+            max_retries=1,
+            timeout=REQUEST_TIMEOUT_S,
+        )
     except ImportError as exc:  # provider package not installed
         raise LLMConfigError(
             f"{exc}. Install the provider package, e.g. `uv add {exc.name}`"
         ) from exc
     except ValueError as exc:
-        raise LLMConfigError(f"Invalid CV_MODEL '{spec}': {exc}") from exc
+        raise LLMConfigError(f"Invalid model '{spec}': {exc}") from exc
+
+
+def get_chat_models() -> list[BaseChatModel]:
+    """Primary model first, then fallbacks. Sampling uses provider defaults (newer Gemini
+    models ignore temperature anyway)."""
+    return [_init(spec) for spec in model_specs()]
+
+
+def structured[T: BaseModel](models: Sequence[BaseChatModel], schema: type[T]) -> Runnable:
+    """`with_structured_output` across the model chain: each model is tried in order."""
+    if not models:
+        raise LLMConfigError("No chat model configured")
+    chain = [m.with_structured_output(schema) for m in models]
+    return chain[0].with_fallbacks(chain[1:]) if len(chain) > 1 else chain[0]

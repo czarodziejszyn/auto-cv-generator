@@ -19,8 +19,9 @@ Rules for requirements:
 - Include at most 3 soft skills, only ones the offer stresses.
 - Ignore benefits, perks, salary and company marketing.
 
-keywords: 10-20 terms an applicant tracking system would scan for, copied in the offer's own
-wording (technologies, methodologies, role terms).""",
+keywords: 10-20 terms an applicant tracking system would scan for, in the offer's own
+language and wording but in base (dictionary) form, e.g. "mikroserwisy", not "mikroserwisów"
+(technologies, methodologies, role terms).""",
         ),
         ("human", "Job offer:\n\n{offer}"),
     ]
