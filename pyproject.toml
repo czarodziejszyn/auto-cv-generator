@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-auto-cv-generator = "auto_cv_generator:main"
+cv = "auto_cv_generator.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]

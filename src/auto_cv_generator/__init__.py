@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from auto-cv-generator!")
+"""Auto CV Generator — tailor a CV to a job offer with LangGraph."""
